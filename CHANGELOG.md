@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Option to hide the title when a window covers the menu bar, such as an app that draws over it in its own full screen mode. Off by default; turn it on in Settings.
+- With that option on, a second setting reveals the title while the pointer is at the top edge of the screen, like revealing an auto-hidden menu bar.
+
 ### Fixed
 - The title hides in a native full-screen app when yabai reports the window as not full screen but its Space as full screen.
 

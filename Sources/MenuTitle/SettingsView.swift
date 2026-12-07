@@ -69,6 +69,8 @@ struct SettingsView: View {
     @AppStorage(Pref.scrollSpeed) private var scrollSpeed = 30.0
     @AppStorage(Pref.autoScale) private var autoScale = false
     @AppStorage(Pref.hideOnMenuOpen) private var hideOnMenuOpen = true
+    @AppStorage(Pref.hideWhenWindowCoversMenuBar) private var hideWhenWindowCoversMenuBar = false
+    @AppStorage(Pref.revealAtTopOfScreen) private var revealAtTopOfScreen = true
     @AppStorage(Pref.stripBrowserNames) private var stripBrowserNames = false
     @AppStorage(Pref.customBrowserSuffixes) private var customBrowserSuffixes = ""
     @AppStorage(Pref.leftClickAction) private var leftClickAction = ClickAction.openSettings.rawValue
@@ -385,6 +387,10 @@ struct SettingsView: View {
             }
             Toggle("Shrink text to fit", isOn: $autoScale)
             Toggle("Hide while a menu bar menu is open", isOn: $hideOnMenuOpen)
+            Toggle("Hide when a window covers the menu bar", isOn: $hideWhenWindowCoversMenuBar)
+            if hideWhenWindowCoversMenuBar {
+                Toggle("Reveal when the pointer is at the top edge", isOn: $revealAtTopOfScreen)
+            }
             Toggle("Strip browser and profile names", isOn: $stripBrowserNames)
             if stripBrowserNames {
                 TextField(

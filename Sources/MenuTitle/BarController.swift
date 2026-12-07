@@ -21,6 +21,8 @@ final class BarController: NSObject {
     private var timer: Timer?
     private var menuTimer: Timer?
     private var menuOpen = false
+    // Set while a window covers the title, so the panel stays out of the way.
+    private var hidesForCover = false
     private let observer = FrontWindowObserver()
     private var refreshWork: DispatchWorkItem?
     private var lastRenderKey: String?
@@ -40,6 +42,9 @@ final class BarController: NSObject {
     private var retryCount = 0
     private var lastPanelRebuild = Date.distantPast
     private var skipNextFade = false
+    /// Pending cover hide, so a brief dip below the top edge does not order
+    /// the panel out the moment the pointer moves.
+    private var coverHideWork: DispatchWorkItem?
     private let panelBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
 
     override init() {
@@ -359,16 +364,57 @@ final class BarController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay), execute: work)
     }
 
+    // Nothing reports another app's window moving, so the poll also checks
+    // whether the title is covered and whether the pointer reveals it again.
+    private func updateCoverState(windows: [[String: Any]]) {
+        let defaults = UserDefaults.standard
+        let screen = NSScreen.screens.first {
+            $0.frame.contains(NSPoint(x: panel.frame.midX, y: panel.frame.midY))
+        } ?? NSScreen.screens.first
+        var hidden = false
+        if defaults.bool(forKey: Pref.showPanel),
+           defaults.bool(forKey: Pref.hideWhenWindowCoversMenuBar),
+           let screen, panel.frame.width >= 1 {
+            let covered = MenuBarGeometry.windowCovers(
+                panel.frame,
+                windows: windows,
+                excluding: ProcessInfo.processInfo.processIdentifier,
+                primaryHeight: NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+            )
+            let reveals = defaults.bool(forKey: Pref.revealAtTopOfScreen)
+                && MenuBarGeometry.pointerAtTopEdge(of: screen)
+            hidden = covered && !reveals
+        }
+        guard hidden != hidesForCover else { return }
+        hidesForCover = hidden
+        if hidden {
+            scheduleHideForCover()
+        } else if panel.frame.width >= 1 {
+            // Any queued cover hide is dropped: the pointer came back.
+            coverHideWork?.cancel()
+            coverHideWork = nil
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            view.resumeScrolling()
+            lastRenderKey = nil
+            scheduleRefresh()
+        } else {
+            lastRenderKey = nil
+            refresh()
+        }
+    }
+
     private func updateMenuState() {
         // A hidden panel only needs ticks to notice a menu or Mission Control
         // closing again.
+        let windows = MenuBarGeometry.windowSnapshot()
+        updateCoverState(windows: windows)
         guard panel.isVisible || menuOpen else { return }
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let hides = UserDefaults.standard.bool(forKey: Pref.hideOnMenuOpen)
         let range = panel.frame.width > 1
             ? panel.frame.minX...panel.frame.maxX
             : nil
-        let windows = MenuBarGeometry.windowSnapshot()
         let open = hides && MenuBarGeometry.hasOpenMenu(
             pid: frontPid,
             overlappingX: range,
@@ -504,6 +550,7 @@ final class BarController: NSObject {
             "\(defaults.bool(forKey: Pref.showStatusItem))",
             PanelPosition.current(notched: true, defaults: defaults).rawValue,
             PanelPosition.current(notched: false, defaults: defaults).rawValue,
+            "\(defaults.bool(forKey: Pref.hideWhenWindowCoversMenuBar))",
             "\(defaults.bool(forKey: Pref.lockPosition))",
             displayKey(screen),
             savedPosition(for: positionScreen).map { "\($0.x),\($0.y)" } ?? "",
@@ -693,7 +740,7 @@ final class BarController: NSObject {
             }
         }
         statusItem.update(statusContent)
-        guard showPanel, !menuOpen else {
+        guard showPanel, !menuOpen, !hidesForCover else {
             hide()
             return
         }
@@ -808,6 +855,22 @@ final class BarController: NSObject {
             view.frame = container.bounds
             glassHost?.isHidden = true
         }
+    }
+
+    /// Grace before a covering window takes the title away. Spacemap's panel
+    /// fades out over its HUD animation duration, so a dip below the top edge
+    /// only hides it once the pointer stays away; an instant orderOut loses
+    /// the title on the first pixel of movement.
+    private static let coverHideDelay: TimeInterval = 0.28
+
+    private func scheduleHideForCover() {
+        coverHideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, hidesForCover, panel.isVisible else { return }
+            hide()
+        }
+        coverHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.coverHideDelay, execute: work)
     }
 
     private func hide() {

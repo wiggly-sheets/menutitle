@@ -88,6 +88,54 @@ enum MenuBarGeometry {
         return windows.count
     }
 
+    /// True when a normal window other than `pid` covers at least half of
+    /// `rect`. Window bounds are Quartz (top-left origin), so they are flipped
+    /// with the height of the primary display.
+    static func windowCovers(
+        _ rect: NSRect,
+        windows: [[String: Any]],
+        excluding pid: pid_t,
+        primaryHeight: CGFloat
+    ) -> Bool {
+        let area = rect.width * rect.height
+        guard area >= 1 else { return false }
+
+        for window in windows {
+            guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
+                  let owner = window[kCGWindowOwnerPID as String] as? Int,
+                  owner != Int(pid),
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
+                  let height = (bounds["Height"] as? NSNumber)?.doubleValue,
+                  width >= 1, height >= 1 else { continue }
+
+            let frame = NSRect(
+                x: x,
+                y: primaryHeight - y - height,
+                width: width,
+                height: height
+            )
+            let overlap = frame.intersection(rect)
+            guard !overlap.isNull, overlap.width * overlap.height >= area * 0.5 else { continue }
+            return true
+        }
+        return false
+    }
+
+    /// True when the pointer sits at the very top edge of `screen`, so a title
+    /// hidden there can be revealed like an auto-hidden menu bar.
+    static func pointerAtTopEdge(of screen: NSScreen, threshold: CGFloat = 5) -> Bool {
+        let pointer = NSEvent.mouseLocation
+        let frame = screen.frame
+        // Not frame.contains: that is half-open, and the pointer resting on the
+        // top edge reports exactly maxY, so contains says no and the reveal
+        // never fires until the pointer drops a pixel inside.
+        return pointer.x >= frame.minX && pointer.x <= frame.maxX
+            && pointer.y >= frame.maxY - threshold && pointer.y <= frame.maxY
+    }
+
     /// Screen containing an AX-space point. AX y grows downward from the top.
     static func screen(forAXPoint point: CGPoint) -> NSScreen? {
         let screens = NSScreen.screens

@@ -27,6 +27,8 @@ enum Pref {
     static let scrollSpeed = "scrollSpeed"
     static let autoScale = "autoScale"
     static let hideOnMenuOpen = "hideOnMenuOpen"
+    static let hideWhenWindowCoversMenuBar = "hideWhenWindowCoversMenuBar"
+    static let revealAtTopOfScreen = "revealAtTopOfScreen"
     static let stripBrowserNames = "stripBrowserNames"
     static let customBrowserSuffixes = "customBrowserSuffixes"
     static let backgroundStyle = "backgroundStyle"
@@ -86,6 +88,8 @@ enum Pref {
         scrollSpeed: 30.0,
         autoScale: false,
         hideOnMenuOpen: true,
+        hideWhenWindowCoversMenuBar: false,
+        revealAtTopOfScreen: true,
         stripBrowserNames: false,
         customBrowserSuffixes: "",
         backgroundStyle: BarBackgroundStyle.liquidGlass.rawValue,
