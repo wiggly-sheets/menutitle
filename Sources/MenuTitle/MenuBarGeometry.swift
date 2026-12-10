@@ -14,11 +14,6 @@ enum MenuBarGeometry {
         return max(NSStatusBar.system.thickness, 24)
     }
 
-    /// Top edge of a screen in AX (top-left origin) coordinates.
-    private static func axTop(for screen: NSScreen) -> CGFloat {
-        (NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY) - screen.frame.maxY
-    }
-
     /// Left and right edges of the camera housing on screens that have a notch.
     static func notchBounds(for screen: NSScreen) -> (left: CGFloat, right: CGFloat)? {
         guard screen.safeAreaInsets.top > 0,
@@ -89,35 +84,15 @@ enum MenuBarGeometry {
     }
 
     /// True when a normal window other than `pid` covers at least half of
-    /// `rect`. Window bounds are Quartz (top-left origin), so they are flipped
-    /// with the height of the primary display.
-    static func windowCovers(
-        _ rect: NSRect,
-        windows: [[String: Any]],
-        excluding pid: pid_t,
-        primaryHeight: CGFloat
-    ) -> Bool {
+    /// `rect`.
+    static func windowCovers(_ rect: NSRect, windows: [WindowInfo], excluding pid: pid_t) -> Bool {
         let area = rect.width * rect.height
         guard area >= 1 else { return false }
 
         for window in windows {
-            guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
-                  let owner = window[kCGWindowOwnerPID as String] as? Int,
-                  owner != Int(pid),
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
-                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-                  let height = (bounds["Height"] as? NSNumber)?.doubleValue,
-                  width >= 1, height >= 1 else { continue }
-
-            let frame = NSRect(
-                x: x,
-                y: primaryHeight - y - height,
-                width: width,
-                height: height
-            )
-            let overlap = frame.intersection(rect)
+            guard window.layer == 0, window.pid != pid,
+                  window.frame.width >= 1, window.frame.height >= 1 else { continue }
+            let overlap = window.frame.intersection(rect)
             guard !overlap.isNull, overlap.width * overlap.height >= area * 0.5 else { continue }
             return true
         }
@@ -127,13 +102,15 @@ enum MenuBarGeometry {
     /// True when the pointer sits at the very top edge of `screen`, so a title
     /// hidden there can be revealed like an auto-hidden menu bar.
     static func pointerAtTopEdge(of screen: NSScreen, threshold: CGFloat = 5) -> Bool {
-        let pointer = NSEvent.mouseLocation
-        let frame = screen.frame
+        pointerAtTopEdge(point: NSEvent.mouseLocation, frame: screen.frame, threshold: threshold)
+    }
+
+    static func pointerAtTopEdge(point: NSPoint, frame: NSRect, threshold: CGFloat = 5) -> Bool {
         // Not frame.contains: that is half-open, and the pointer resting on the
         // top edge reports exactly maxY, so contains says no and the reveal
         // never fires until the pointer drops a pixel inside.
-        return pointer.x >= frame.minX && pointer.x <= frame.maxX
-            && pointer.y >= frame.maxY - threshold && pointer.y <= frame.maxY
+        point.x >= frame.minX && point.x <= frame.maxX
+            && point.y >= frame.maxY - threshold && point.y <= frame.maxY
     }
 
     /// Screen containing an AX-space point. AX y grows downward from the top.
@@ -144,12 +121,44 @@ enum MenuBarGeometry {
         return screens.first { $0.frame.contains(appKitPoint) } ?? NSScreen.main ?? primary
     }
 
+    /// One on-screen window, with bounds flipped once into AppKit coordinates
+    /// so no consumer unpacks the dictionary again.
+    struct WindowInfo {
+        let layer: Int
+        let pid: pid_t
+        let frame: NSRect
+    }
+
     /// One on-screen window list snapshot for callers that run several queries.
-    static func windowSnapshot() -> [[String: Any]] {
-        (CGWindowListCopyWindowInfo(
+    /// Entries without a layer, owner or bounds are dropped.
+    static func windowSnapshot() -> [WindowInfo] {
+        guard let windows = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]]) ?? []
+        ) as? [[String: Any]] else { return [] }
+
+        // Window bounds are Quartz (top-left origin), so they are flipped with
+        // the height of the primary display.
+        let primaryHeight = NSScreen.screens.first?.frame.maxY ?? 0
+        return windows.compactMap { window in
+            guard let layer = window[kCGWindowLayer as String] as? Int,
+                  let owner = window[kCGWindowOwnerPID as String] as? Int,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
+                  let height = (bounds["Height"] as? NSNumber)?.doubleValue else { return nil }
+            return WindowInfo(
+                layer: layer,
+                pid: pid_t(owner),
+                frame: NSRect(x: x, y: primaryHeight - y - height, width: width, height: height)
+            )
+        }
+    }
+
+    /// Screen containing a point in AppKit coordinates.
+    static func screen(for point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     /// True when the given app has a menu bar menu open. Menus that drop from
@@ -158,28 +167,23 @@ enum MenuBarGeometry {
     static func hasOpenMenu(
         pid: pid_t?,
         overlappingX: ClosedRange<CGFloat>? = nil,
-        windows: [[String: Any]]
+        windows: [WindowInfo]
     ) -> Bool {
         guard let pid else { return false }
 
         let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
         for window in windows {
-            guard let layer = window[kCGWindowLayer as String] as? Int,
-                  layer >= menuLevel, layer <= menuLevel + 2,
-                  let owner = window[kCGWindowOwnerPID as String] as? Int, owner == Int(pid),
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
-                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-                  let height = (bounds["Height"] as? NSNumber)?.doubleValue,
-                  width > 40, height > 40,
+            guard window.layer >= menuLevel, window.layer <= menuLevel + 2,
+                  window.pid == pid,
+                  window.frame.width > 40, window.frame.height > 40,
                   // Probe just inside the top edge, since a point on the edge
                   // itself belongs to no screen.
-                  let screen = screen(forAXPoint: CGPoint(x: x + width / 2, y: y + 1)),
-                  abs(y - Double(axTop(for: screen))) <= 2,
-                  width < Double(screen.frame.width) * 0.6 else { continue }
+                  let screen = screen(for: NSPoint(x: window.frame.midX, y: window.frame.maxY - 1)),
+                  abs(window.frame.maxY - screen.frame.maxY) <= 2,
+                  window.frame.width < screen.frame.width * 0.6 else { continue }
             if let overlappingX,
-               x + width <= overlappingX.lowerBound || x >= overlappingX.upperBound {
+               window.frame.maxX <= overlappingX.lowerBound
+                || window.frame.minX >= overlappingX.upperBound {
                 continue
             }
             return true
@@ -189,19 +193,14 @@ enum MenuBarGeometry {
 
     /// True while Mission Control or Exposé is on screen. WindowManager draws a
     /// full-screen layer 19 shield in those modes and nothing on screen otherwise.
-    static func isMissionControlActive(windows: [[String: Any]]) -> Bool {
+    static func isMissionControlActive(windows: [WindowInfo]) -> Bool {
         for window in windows {
-            guard let layer = window[kCGWindowLayer as String] as? Int, layer == 19,
-                  let owner = window[kCGWindowOwnerPID as String] as? Int,
-                  NSRunningApplication(processIdentifier: pid_t(owner))?.bundleIdentifier == "com.apple.WindowManager",
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
-                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-                  let height = (bounds["Height"] as? NSNumber)?.doubleValue,
-                  let screen = screen(forAXPoint: CGPoint(x: x + width / 2, y: y + height / 2)),
-                  width >= Double(screen.frame.width) * 0.5,
-                  height >= Double(screen.frame.height) * 0.5 else { continue }
+            guard window.layer == 19,
+                  NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier
+                    == "com.apple.WindowManager",
+                  let screen = screen(for: NSPoint(x: window.frame.midX, y: window.frame.midY)),
+                  window.frame.width >= screen.frame.width * 0.5,
+                  window.frame.height >= screen.frame.height * 0.5 else { continue }
             return true
         }
         return false
@@ -216,31 +215,14 @@ enum MenuBarGeometry {
         afterX: CGFloat,
         excludingPid: pid_t
     ) -> CGFloat? {
-        guard let windows = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements],
-            kCGNullWindowID
-        ) as? [[String: Any]] else { return nil }
-
-        let primaryHeight = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
-        let menuBarTop = primaryHeight - screen.frame.maxY
-
         var leftmost: CGFloat?
-        for window in windows {
-            guard let layer = window[kCGWindowLayer as String] as? Int, layer >= 24,
-                  let owner = window[kCGWindowOwnerPID as String] as? Int, owner != Int(excludingPid),
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
-                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-                  let height = (bounds["Height"] as? NSNumber)?.doubleValue else { continue }
-
-            guard width > 20, width < Double(screen.frame.width) * 0.9,
-                  height <= Double(barHeight) + 8,
-                  abs(y - Double(menuBarTop)) <= 2,
-                  x + width > Double(afterX) + 20 else { continue }
-
-            let limit = CGFloat(x)
-            leftmost = min(leftmost ?? limit, limit)
+        for window in windowSnapshot() {
+            guard window.layer >= 24, window.pid != excludingPid,
+                  window.frame.width > 20, window.frame.width < screen.frame.width * 0.9,
+                  window.frame.height <= barHeight + 8,
+                  abs(window.frame.maxY - screen.frame.maxY) <= 2,
+                  window.frame.maxX > afterX + 20 else { continue }
+            leftmost = min(leftmost ?? window.frame.minX, window.frame.minX)
         }
         return leftmost
     }

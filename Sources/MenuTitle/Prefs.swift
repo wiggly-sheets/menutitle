@@ -119,6 +119,34 @@ enum Pref {
         statusItemMiddleClickAction: ClickAction.none.rawValue,
         statusItemRightClickAction: ClickAction.showMenu.rawValue,
     ]
+
+    /// Every preference that changes what the panel renders. Sorted so the
+    /// render key is stable whatever order entries are added in.
+    static var renderRelevantKeys: [String] {
+        [
+            fontFamily, fontTraits, fontSize,
+            padding, paddingLinked, paddingLeft, paddingRight, paddingTop, paddingBottom,
+            letterSpacing, wordSpacing,
+            gap, leftInset, maxWidth,
+            iconStyle, iconSizeLinked, iconSize,
+            truncationStyle, maxLength, scrollTitles, scrollSpeed,
+            autoScale, stripBrowserNames, customBrowserSuffixes,
+            backgroundStyle, useCustomTextColor, textColorHex,
+            useCustomBackgroundColor, backgroundColorHex,
+            backgroundOpacity, backgroundCornerRadius, backgroundInsetY,
+            showPanel, showStatusItem, lockPosition,
+            hideWhenWindowCoversMenuBar, revealAtTopOfScreen,
+            statusItemMirrorsTitle, statusItemIconStyle, statusItemFontFamily,
+            statusItemFontTraits, statusItemFontSize,
+        ].sorted()
+    }
+
+    /// One string for every preference `apply()` renders from.
+    static func renderKey(defaults: UserDefaults = .standard) -> String {
+        renderRelevantKeys.map { key in
+            "\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "")"
+        }.joined(separator: "\u{1}")
+    }
 }
 
 enum TruncationStyle: String, CaseIterable, Identifiable {

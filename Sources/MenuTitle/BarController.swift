@@ -21,8 +21,13 @@ final class BarController: NSObject {
     private var timer: Timer?
     private var menuTimer: Timer?
     private var menuOpen = false
-    // Set while a window covers the title, so the panel stays out of the way.
-    private var hidesForCover = false
+    // Set once a covering window's grace has elapsed, so the panel stays out
+    // of the way.
+    private var coverHidden = false
+    private let cover = CoverVisibility()
+    // True while the panel holds rendered content for the front app, so a
+    // reveal can order it in without flashing the previous app's title.
+    private var renderedForFrontApp = false
     private let observer = FrontWindowObserver()
     private var refreshWork: DispatchWorkItem?
     private var lastRenderKey: String?
@@ -42,9 +47,6 @@ final class BarController: NSObject {
     private var retryCount = 0
     private var lastPanelRebuild = Date.distantPast
     private var skipNextFade = false
-    /// Pending cover hide, so a brief dip below the top edge does not order
-    /// the panel out the moment the pointer moves.
-    private var coverHideWork: DispatchWorkItem?
     private let panelBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
 
     override init() {
@@ -65,8 +67,20 @@ final class BarController: NSObject {
         view.onLeftClick = { [weak self] in self?.performClick(button: 0) }
         view.onMiddleClick = { [weak self] in self?.performClick(button: 2) }
         view.onRightClick = { [weak self] point in self?.performClick(button: 1, panelPoint: point) }
-        view.onDragEnd = { [weak self] origin in self?.savePosition(origin) }
+        view.onDragEnd = { [weak self] origin in PanelPositionStore.save(origin: origin, fallbackScreen: self?.panel.screen) }
         statusItem.onAction = { [weak self] number in self?.performStatusClick(button: number) }
+
+        // Hiding waits for the grace; only a reveal acts at once.
+        cover.onStateChange = { [weak self] hiding in
+            guard let self, !hiding else { return }
+            self.coverHidden = false
+            self.updateVisibility()
+        }
+        cover.onHideReady = { [weak self] in
+            guard let self else { return }
+            self.coverHidden = true
+            self.updateVisibility()
+        }
     }
 
     private func configurePanel(_ target: BarPanel) {
@@ -365,74 +379,88 @@ final class BarController: NSObject {
     }
 
     // Nothing reports another app's window moving, so the poll also checks
-    // whether the title is covered and whether the pointer reveals it again.
-    private func updateCoverState(windows: [[String: Any]]) {
+    // whether a menu, Mission Control or a covering window hides the title.
+    private func updateMenuState() {
         let defaults = UserDefaults.standard
+        // A hidden panel still needs ticks to notice a menu, Mission Control or
+        // a window covering the title again. The window snapshot is the
+        // expensive part, so every other case skips it.
+        let pollsCover = defaults.bool(forKey: Pref.hideWhenWindowCoversMenuBar)
+            && defaults.bool(forKey: Pref.showPanel) && panel.frame.width >= 1
+        guard pollsCover || cover.isHiding || panel.isVisible || menuOpen else { return }
+
+        let windows = MenuBarGeometry.windowSnapshot()
+        var menusChanged = false
+        if panel.isVisible || menuOpen {
+            let hidden = menusHideTitle(windows: windows)
+            if hidden != menuOpen {
+                menuOpen = hidden
+                menusChanged = true
+            }
+        }
         let screen = NSScreen.screens.first {
             $0.frame.contains(NSPoint(x: panel.frame.midX, y: panel.frame.midY))
         } ?? NSScreen.screens.first
-        var hidden = false
-        if defaults.bool(forKey: Pref.showPanel),
-           defaults.bool(forKey: Pref.hideWhenWindowCoversMenuBar),
-           let screen, panel.frame.width >= 1 {
-            let covered = MenuBarGeometry.windowCovers(
-                panel.frame,
-                windows: windows,
-                excluding: ProcessInfo.processInfo.processIdentifier,
-                primaryHeight: NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
-            )
-            let reveals = defaults.bool(forKey: Pref.revealAtTopOfScreen)
-                && MenuBarGeometry.pointerAtTopEdge(of: screen)
-            hidden = covered && !reveals
-        }
-        guard hidden != hidesForCover else { return }
-        hidesForCover = hidden
-        if hidden {
-            scheduleHideForCover()
-        } else if panel.frame.width >= 1 {
-            // Any queued cover hide is dropped: the pointer came back.
-            coverHideWork?.cancel()
-            coverHideWork = nil
-            panel.alphaValue = 1
-            panel.orderFrontRegardless()
-            view.resumeScrolling()
-            lastRenderKey = nil
-            scheduleRefresh()
-        } else {
-            lastRenderKey = nil
-            refresh()
+        // A cover transition runs updateVisibility from its own callback.
+        let wasVisible = panel.isVisible
+        cover.update(windows: windows, panelFrame: panel.frame, screen: screen)
+        if menusChanged {
+            if menuOpen { hide() } else { updateVisibility() }
+        } else if !wasVisible && menusHideTitle(windows: windows) {
+            // The panel was hidden at tick entry, so the menu check above was
+            // skipped. Set the flag from this snapshot anyway: a reveal that
+            // takes the async refresh path must not let apply() order the
+            // panel in over an open menu.
+            menuOpen = true
+            hide()
         }
     }
 
-    private func updateMenuState() {
-        // A hidden panel only needs ticks to notice a menu or Mission Control
-        // closing again.
-        let windows = MenuBarGeometry.windowSnapshot()
-        updateCoverState(windows: windows)
-        guard panel.isVisible || menuOpen else { return }
+    /// True when a menu dropped from the menu bar, or Mission Control, takes
+    /// the title away.
+    private func menusHideTitle(windows: [MenuBarGeometry.WindowInfo]) -> Bool {
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let hides = UserDefaults.standard.bool(forKey: Pref.hideOnMenuOpen)
-        let range = panel.frame.width > 1
-            ? panel.frame.minX...panel.frame.maxX
-            : nil
+        let range = panel.frame.width > 1 ? panel.frame.minX...panel.frame.maxX : nil
         let open = hides && MenuBarGeometry.hasOpenMenu(
             pid: frontPid,
             overlappingX: range,
             windows: windows
         )
-        let hidden = open || MenuBarGeometry.isMissionControlActive(windows: windows)
-        guard hidden != menuOpen else { return }
-        menuOpen = hidden
-        if hidden {
+        return open || MenuBarGeometry.isMissionControlActive(windows: windows)
+    }
+
+    /// The one place the panel is shown or hidden for a menu, Mission Control
+    /// or a covering window. Rendering stays in apply().
+    private func updateVisibility() {
+        guard !menuOpen, !coverHidden,
+              UserDefaults.standard.bool(forKey: Pref.showPanel) else {
             hide()
-        } else {
-            refresh()
+            return
         }
+        // The cover grace is still pending: leave the panel where it is and
+        // let the cover timer decide.
+        if cover.isHiding {
+            cover.armPendingHide()
+            return
+        }
+        let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Only a panel already holding this app's title can come back at once;
+        // otherwise the refresh below renders before showing.
+        if renderedForFrontApp, let frontPid, currentInfo?.pid == frontPid,
+           panel.frame.width >= 1 {
+            lastRenderKey = nil
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            view.resumeScrolling()
+        }
+        scheduleRefresh()
     }
 
     @objc func refresh() {
         guard AXIsProcessTrusted() else {
             lastFrontPid = nil
+            renderedForFrontApp = false
             hide()
             statusItem.update(nil)
             return
@@ -442,6 +470,7 @@ final class BarController: NSObject {
         guard let frontPid = frontmost?.processIdentifier,
               frontPid != ProcessInfo.processInfo.processIdentifier else {
             lastFrontPid = nil
+            renderedForFrontApp = false
             hide()
             statusItem.update(nil)
             return
@@ -502,63 +531,22 @@ final class BarController: NSObject {
               !info.fullscreen,
               let menuBar,
               let screen = MenuBarGeometry.screen(forAXPoint: menuBar.anchor) else {
+            renderedForFrontApp = false
             hide()
             statusItem.update(nil)
             return
         }
 
         let positionScreen = panel.screen ?? screen
-        var keyParts: [String] = [
+        let keyParts: [String] = [
             info.app, info.title, String(info.pid), String(info.fullscreen),
             "\(menuBar.endX)", "\(menuBar.anchor.x)", "\(menuBar.anchor.y)", String(describing: screen.frame),
-            String(menuOpen),
-            defaults.string(forKey: Pref.fontFamily) ?? "",
-            String(defaults.integer(forKey: Pref.fontTraits)),
-            String(defaults.double(forKey: Pref.fontSize)),
-            String(defaults.double(forKey: Pref.padding)),
-            "\(defaults.bool(forKey: Pref.paddingLinked))",
-            String(defaults.double(forKey: Pref.paddingLeft)),
-            String(defaults.double(forKey: Pref.paddingRight)),
-            String(defaults.double(forKey: Pref.paddingTop)),
-            String(defaults.double(forKey: Pref.paddingBottom)),
-            String(defaults.double(forKey: Pref.letterSpacing)),
-            String(defaults.double(forKey: Pref.wordSpacing)),
-            defaults.string(forKey: Pref.iconStyle) ?? "",
-            "\(defaults.bool(forKey: Pref.iconSizeLinked))",
-            String(defaults.double(forKey: Pref.iconSize)),
-            defaults.string(forKey: Pref.backgroundStyle) ?? "",
-            "\(defaults.bool(forKey: Pref.useCustomTextColor))",
-            defaults.string(forKey: Pref.textColorHex) ?? "",
-            "\(defaults.bool(forKey: Pref.useCustomBackgroundColor))",
-            defaults.string(forKey: Pref.backgroundColorHex) ?? "",
-            String(defaults.double(forKey: Pref.backgroundOpacity)),
-            String(defaults.double(forKey: Pref.backgroundCornerRadius)),
-            String(defaults.double(forKey: Pref.backgroundInsetY)),
-            defaults.string(forKey: Pref.truncationStyle) ?? "",
-            String(defaults.integer(forKey: Pref.maxLength)),
-            "\(defaults.bool(forKey: Pref.scrollTitles))",
-            String(defaults.double(forKey: Pref.scrollSpeed)),
-        ]
-        keyParts += [
-            "\(defaults.bool(forKey: Pref.autoScale))",
-            "\(defaults.bool(forKey: Pref.stripBrowserNames))",
-            defaults.string(forKey: Pref.customBrowserSuffixes) ?? "",
-            String(defaults.double(forKey: Pref.gap)),
-            String(defaults.double(forKey: Pref.leftInset)),
-            String(defaults.double(forKey: Pref.maxWidth)),
-            "\(defaults.bool(forKey: Pref.showPanel))",
-            "\(defaults.bool(forKey: Pref.showStatusItem))",
+            String(menuOpen), String(coverHidden),
             PanelPosition.current(notched: true, defaults: defaults).rawValue,
             PanelPosition.current(notched: false, defaults: defaults).rawValue,
-            "\(defaults.bool(forKey: Pref.hideWhenWindowCoversMenuBar))",
-            "\(defaults.bool(forKey: Pref.lockPosition))",
-            displayKey(screen),
-            savedPosition(for: positionScreen).map { "\($0.x),\($0.y)" } ?? "",
-            "\(defaults.bool(forKey: Pref.statusItemMirrorsTitle))",
-            defaults.string(forKey: Pref.statusItemIconStyle) ?? "",
-            defaults.string(forKey: Pref.statusItemFontFamily) ?? "",
-            String(defaults.integer(forKey: Pref.statusItemFontTraits)),
-            String(defaults.double(forKey: Pref.statusItemFontSize)),
+            PanelPositionStore.displayKey(screen),
+            PanelPositionStore.savedPosition(for: positionScreen).map { "\($0.x),\($0.y)" } ?? "",
+            Pref.renderKey(defaults: defaults),
         ]
         let key = keyParts.joined(separator: "\u{1}")
 
@@ -658,6 +646,7 @@ final class BarController: NSObject {
             maximumWidth: maxWidth,
             obstructionX: obstructionX
         ) else {
+            renderedForFrontApp = false
             hide()
             return
         }
@@ -740,8 +729,15 @@ final class BarController: NSObject {
             }
         }
         statusItem.update(statusContent)
-        guard showPanel, !menuOpen, !hidesForCover else {
+        // Content now matches the front app, so a later reveal can show it.
+        renderedForFrontApp = true
+        guard showPanel, !menuOpen, !coverHidden else {
             hide()
+            return
+        }
+        if cover.isHiding {
+            // Grace pending: leave the panel as it is and keep the hide queued.
+            cover.armPendingHide()
             return
         }
         if view.isDragging { return }
@@ -754,11 +750,11 @@ final class BarController: NSObject {
             var origin: NSPoint
             // The panel may have been dragged to another display, so prefer the
             // position saved for the display it is on now.
-            if let saved = savedPosition(for: positionScreen) ?? savedPosition(for: screen) {
+            if let saved = PanelPositionStore.savedPosition(for: positionScreen) ?? PanelPositionStore.savedPosition(for: screen) {
                 origin = saved
             } else {
                 origin = NSPoint(x: menuX, y: screen.frame.maxY - barHeight)
-                savePosition(origin, screen: screen)
+                PanelPositionStore.save(origin: origin, screen: screen)
             }
             let target = NSScreen.screens.first { $0.frame.contains(origin) } ?? screen
             origin.x = min(max(origin.x, target.frame.minX), target.frame.maxX - width)
@@ -857,23 +853,10 @@ final class BarController: NSObject {
         }
     }
 
-    /// Grace before a covering window takes the title away. Spacemap's panel
-    /// fades out over its HUD animation duration, so a dip below the top edge
-    /// only hides it once the pointer stays away; an instant orderOut loses
-    /// the title on the first pixel of movement.
-    private static let coverHideDelay: TimeInterval = 0.28
-
-    private func scheduleHideForCover() {
-        coverHideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, hidesForCover, panel.isVisible else { return }
-            hide()
-        }
-        coverHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.coverHideDelay, execute: work)
-    }
-
+    // One hide path, so no queued cover hide can outlive it and order a fresh
+    // panel back out.
     private func hide() {
+        cover.cancelPendingHide()
         lastRenderKey = nil
         panel.alphaValue = 0
         view.pauseScrolling()
@@ -953,41 +936,6 @@ final class BarController: NSObject {
             kAXMinimizedAttribute as CFString,
             kCFBooleanTrue
         )
-    }
-
-    private func savePosition(_ origin: NSPoint, screen: NSScreen? = nil) {
-        let target = screen
-            ?? NSScreen.screens.first { $0.frame.contains(origin) }
-            ?? panel.screen
-        guard let target else { return }
-        let defaults = UserDefaults.standard
-        let key = displayKey(target)
-        var xs = positionMap(Pref.positionXByDisplay)
-        var ys = positionMap(Pref.positionYByDisplay)
-        xs[key] = origin.x
-        ys[key] = origin.y
-        defaults.set(xs, forKey: Pref.positionXByDisplay)
-        defaults.set(ys, forKey: Pref.positionYByDisplay)
-    }
-
-    private func displayKey(_ screen: NSScreen) -> String {
-        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        return number?.stringValue ?? "\(screen.frame.origin.x),\(screen.frame.origin.y)"
-    }
-
-    private func positionMap(_ key: String) -> [String: Double] {
-        let stored = UserDefaults.standard.dictionary(forKey: key) ?? [:]
-        return stored.compactMapValues { ($0 as? NSNumber)?.doubleValue }
-    }
-
-    private func savedPosition(for screen: NSScreen) -> NSPoint? {
-        let key = displayKey(screen)
-        let xs = positionMap(Pref.positionXByDisplay)
-        let ys = positionMap(Pref.positionYByDisplay)
-        if let x = xs[key], let y = ys[key] {
-            return NSPoint(x: x, y: y)
-        }
-        return nil
     }
 
     private func showMenu(at point: NSPoint, in target: NSView) {
