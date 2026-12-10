@@ -8,6 +8,29 @@ struct FrontWindowInfo {
 }
 
 enum Yabai {
+    struct Window: Decodable {
+        let app: String
+        let pid: pid_t
+        let title: String?
+        let space: Int?
+        let isNativeFullscreen: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case app, pid, title, space
+            case isNativeFullscreen = "is-native-fullscreen"
+        }
+    }
+
+    struct Space: Decodable {
+        let id: Int
+        let isNativeFullscreen: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case isNativeFullscreen = "is-native-fullscreen"
+        }
+    }
+
     static let path: String? = [
         "/opt/homebrew/bin/yabai",
         "/usr/local/bin/yabai",
@@ -17,45 +40,50 @@ enum Yabai {
     /// Runs a query through yabai. A missing binary, nonzero exit, timeout, or
     /// empty response counts as unavailable.
     static func isAvailable() -> Bool {
-        guard let object = query(["-m", "query", "--windows"]) as? [Any] else { return false }
-        return !object.isEmpty
+        guard let data = run(["-m", "query", "--windows"]),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let windows = object as? [Any] else { return false }
+        return !windows.isEmpty
     }
 
     static func queryFrontWindow() -> FrontWindowInfo? {
-        guard let object = query(["-m", "query", "--windows", "--window"]) as? [String: Any],
-              let app = object["app"] as? String,
-              let pid = (object["pid"] as? NSNumber)?.int32Value else { return nil }
+        guard let window: Window = query(["-m", "query", "--windows", "--window"]) else { return nil }
 
-        let rawTitle = object["title"] as? String ?? ""
-        let title = rawTitle
+        let title = (window.title ?? "")
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespaces)
 
-        // Only ask for the Space when the window itself says it is not fullscreen.
-        var space: [String: Any]?
-        if object["is-native-fullscreen"] as? Bool != true {
-            space = query(["-m", "query", "--spaces", "--space"]) as? [String: Any]
+        // Only ask for the Space when the window itself says it is not
+        // fullscreen. The second process is an accepted cost: this runs on
+        // BarController's query queue, never on the main thread.
+        var space: Space?
+        if window.isNativeFullscreen != true {
+            space = query(["-m", "query", "--spaces", "--space"])
         }
 
         return FrontWindowInfo(
-            app: app,
+            app: window.app,
             title: title,
-            pid: pid,
-            fullscreen: isFullscreen(window: object, space: space)
+            pid: window.pid,
+            fullscreen: isFullscreen(window: window, space: space)
         )
     }
 
     /// True when the window or the Space it lives on is in native fullscreen.
     /// yabai can report the window as not fullscreen while its Space is.
-    static func isFullscreen(window: [String: Any], space: [String: Any]?) -> Bool {
-        if window["is-native-fullscreen"] as? Bool == true { return true }
-        guard let spaceID = (window["space"] as? NSNumber)?.intValue,
-              (space?["id"] as? NSNumber)?.intValue == spaceID else { return false }
-        return space?["is-native-fullscreen"] as? Bool == true
+    static func isFullscreen(window: Window, space: Space?) -> Bool {
+        if window.isNativeFullscreen == true { return true }
+        guard let spaceID = window.space, space?.id == spaceID else { return false }
+        return space?.isNativeFullscreen == true
     }
 
-    /// Parsed JSON from a yabai query, or nil when yabai is unavailable or fails.
-    private static func query(_ arguments: [String]) -> Any? {
+    private static func query<T: Decodable>(_ arguments: [String]) -> T? {
+        guard let data = run(arguments) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// Raw JSON from a yabai query, or nil when yabai is unavailable or fails.
+    private static func run(_ arguments: [String]) -> Data? {
         guard let path else { return nil }
 
         let process = Process()
@@ -81,6 +109,6 @@ enum Yabai {
         killer.cancel()
 
         guard process.terminationStatus == 0 else { return nil }
-        return try? JSONSerialization.jsonObject(with: data)
+        return data
     }
 }
