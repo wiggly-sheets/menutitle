@@ -20,6 +20,15 @@ enum AutoTextColor {
 
     private static var cache: [String: SampledColor] = [:]
 
+    /// Wallpaper shown on screen per WallpaperAgent's store. Apps like
+    /// Vorssaint write this file directly, and NSWorkspace's
+    /// desktopImageURL can stay stale after such writes, so automatic
+    /// mode reads the URL from here first.
+    static var wallpaperIndexPath: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+    }
+
     static func resolvedColor(
         mode: TextColorMode,
         customHex: String,
@@ -142,9 +151,10 @@ enum AutoTextColor {
     /// per picture file and modification date. Main thread only, like the
     /// cache's other callers in the panel and settings.
     static func wallpaperAverageColor(for screen: NSScreen, barHeight: CGFloat) -> SampledColor? {
-        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
+        guard let url = wallpaperURL(for: screen) ?? NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        let key = "\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(Int(screen.frame.width))x\(Int(screen.frame.height))|\(Int(barHeight))"
+        let indexModified = (try? FileManager.default.attributesOfItem(atPath: wallpaperIndexPath.path))?[.modificationDate] as? Date
+        let key = "\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|idx\(indexModified?.timeIntervalSinceReferenceDate ?? 0)|\(Int(screen.frame.width))x\(Int(screen.frame.height))|\(Int(barHeight))"
         if let cached = cache[key] { return cached }
 
         guard let image = NSImage(contentsOf: url) else { return nil }
@@ -197,6 +207,101 @@ enum AutoTextColor {
         cache[key] = average
         return average
     }
+
+    static func displayUUID(for screen: NSScreen) -> String? {
+        let desc = screen.deviceDescription as NSDictionary
+        guard let number = desc.object(forKey: "NSScreenNumber") as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID(number.uint32Value))
+        else { return nil }
+        return CFUUIDCreateString(nil, uuid.takeUnretainedValue()) as String
+    }
+
+    static func wallpaperURL(for screen: NSScreen) -> URL? {
+        guard let data = try? Data(contentsOf: wallpaperIndexPath) else { return nil }
+        return wallpaperURL(indexData: data, displayUUID: displayUUID(for: screen)) {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+    }
+
+    /// Wallpaper file for a display from WallpaperAgent's Index.plist.
+    /// Precedence: per-space per-display, per-space default, per-display,
+    /// all spaces and displays, system default. The image URL sits in each
+    /// choice's Configuration blob (older stores may list Files instead).
+    /// Ties across spaces go to the most recently used entry.
+    static func wallpaperURL(indexData: Data, displayUUID: String?, fileExists: (URL) -> Bool) -> URL? {
+        guard let object = try? PropertyListSerialization.propertyList(from: indexData, options: [], format: nil),
+              let root = object as? [String: Any] else { return nil }
+
+        struct Candidate {
+            var priority: Int
+            var lastUse: TimeInterval
+            var url: URL
+        }
+        var candidates: [Candidate] = []
+
+        func url(fromChoice choice: [String: Any]) -> URL? {
+            if let config = choice["Configuration"] as? Data,
+               let configObject = try? PropertyListSerialization.propertyList(from: config, options: [], format: nil),
+               let configDict = configObject as? [String: Any],
+               let urlDict = configDict["url"] as? [String: Any],
+               let relative = urlDict["relative"] as? String {
+                let url = relative.hasPrefix("file://") ? URL(string: relative) : URL(fileURLWithPath: relative)
+                if let url, fileExists(url) { return url }
+            }
+            if let files = choice["Files"] as? [Any] {
+                for file in files {
+                    let url: URL?
+                    if let string = file as? String {
+                        url = string.hasPrefix("file://") ? URL(string: string) : URL(fileURLWithPath: string)
+                    } else if let value = file as? URL {
+                        url = value
+                    } else {
+                        continue
+                    }
+                    if let url, fileExists(url) { return url }
+                }
+            }
+            return nil
+        }
+
+        func consider(_ desktop: Any?, priority: Int) {
+            guard let desktop = desktop as? [String: Any],
+                  let content = desktop["Content"] as? [String: Any],
+                  let choices = content["Choices"] as? [[String: Any]]
+            else { return }
+            for choice in choices {
+                if let url = url(fromChoice: choice) {
+                    let lastUse = (desktop["LastUse"] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+                    candidates.append(Candidate(priority: priority, lastUse: lastUse, url: url))
+                    return
+                }
+            }
+        }
+
+        if let spaces = root["Spaces"] as? [String: Any] {
+            for space in spaces.values {
+                guard let space = space as? [String: Any] else { continue }
+                if let displayUUID,
+                   let displays = space["Displays"] as? [String: Any],
+                   let perDisplay = displays[displayUUID] as? [String: Any] {
+                    consider(perDisplay["Desktop"], priority: 0)
+                }
+                consider((space["Default"] as? [String: Any])?["Desktop"], priority: 1)
+            }
+        }
+        if let displayUUID,
+           let displays = root["Displays"] as? [String: Any],
+           let perDisplay = displays[displayUUID] as? [String: Any] {
+            consider(perDisplay["Desktop"], priority: 2)
+        }
+        consider((root["AllSpacesAndDisplays"] as? [String: Any])?["Desktop"], priority: 3)
+        consider((root["SystemDefault"] as? [String: Any])?["Desktop"], priority: 4)
+
+        return candidates.min { lhs, rhs in
+            lhs.priority != rhs.priority ? lhs.priority < rhs.priority : lhs.lastUse > rhs.lastUse
+        }?.url
+    }
+}
 }
 
 extension NSColor {
