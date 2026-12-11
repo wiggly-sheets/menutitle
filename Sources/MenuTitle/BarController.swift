@@ -537,6 +537,38 @@ final class BarController: NSObject {
             return
         }
 
+        let barHeight = MenuBarGeometry.height(for: screen)
+        let background = BarBackgroundStyle(rawValue: defaults.string(forKey: Pref.backgroundStyle) ?? "") ?? .liquidGlass
+        let backgroundColor = defaults.bool(forKey: Pref.useCustomBackgroundColor)
+            ? NSColor(hex: defaults.string(forKey: Pref.backgroundColorHex) ?? "")
+            : nil
+        let backgroundOpacity = CGFloat(defaults.double(forKey: Pref.backgroundOpacity))
+        // Resolved before the render key so a wallpaper change that flips
+        // auto black/white re-renders on the next refresh poll.
+        let textColorMode = TextColorMode.current(defaults)
+        let textColor = AutoTextColor.resolvedColor(
+            mode: textColorMode,
+            customHex: defaults.string(forKey: Pref.textColorHex) ?? "",
+            screen: screen,
+            barHeight: barHeight,
+            background: background,
+            backgroundColor: backgroundColor,
+            backgroundOpacity: backgroundOpacity
+        )
+        // Status item text sits directly on the menu bar, with no panel fill
+        // behind it, so auto mode resolves it from the wallpaper alone.
+        let statusTextColor = textColorMode == .automatic
+            ? AutoTextColor.resolvedColor(
+                mode: .automatic,
+                customHex: "",
+                screen: screen,
+                barHeight: barHeight,
+                background: .transparent,
+                backgroundColor: nil,
+                backgroundOpacity: 1
+            )
+            : textColor
+
         let positionScreen = panel.screen ?? screen
         let keyParts: [String] = [
             info.app, info.title, String(info.pid), String(info.fullscreen),
@@ -546,7 +578,7 @@ final class BarController: NSObject {
             PanelPosition.current(notched: false, defaults: defaults).rawValue,
             PanelPositionStore.displayKey(screen),
             PanelPositionStore.savedPosition(for: positionScreen).map { "\($0.x),\($0.y)" } ?? "",
-            Pref.renderKey(defaults: defaults),
+            Pref.renderKey(defaults: defaults), textColor.hexRGB, statusTextColor.hexRGB,
         ]
         let key = keyParts.joined(separator: "\u{1}")
 
@@ -557,7 +589,6 @@ final class BarController: NSObject {
         let showPanel = defaults.bool(forKey: Pref.showPanel)
         let showStatusItem = defaults.bool(forKey: Pref.showStatusItem)
 
-        let barHeight = MenuBarGeometry.height(for: screen)
         let fontSize = CGFloat(defaults.double(forKey: Pref.fontSize))
         let fontFamily = defaults.string(forKey: Pref.fontFamily) ?? ""
         let fontTraits = defaults.integer(forKey: Pref.fontTraits)
@@ -576,14 +607,6 @@ final class BarController: NSObject {
         let inset = CGFloat(defaults.double(forKey: Pref.leftInset))
         let maxWidth = CGFloat(defaults.double(forKey: Pref.maxWidth))
         let truncation = TruncationStyle(rawValue: defaults.string(forKey: Pref.truncationStyle) ?? "") ?? .end
-        let background = BarBackgroundStyle(rawValue: defaults.string(forKey: Pref.backgroundStyle) ?? "") ?? .liquidGlass
-        let textColor = defaults.bool(forKey: Pref.useCustomTextColor)
-            ? (NSColor(hex: defaults.string(forKey: Pref.textColorHex) ?? "") ?? .labelColor)
-            : .labelColor
-        let backgroundColor = defaults.bool(forKey: Pref.useCustomBackgroundColor)
-            ? NSColor(hex: defaults.string(forKey: Pref.backgroundColorHex) ?? "")
-            : nil
-        let backgroundOpacity = CGFloat(defaults.double(forKey: Pref.backgroundOpacity))
         let cornerRadius = CGFloat(defaults.double(forKey: Pref.backgroundCornerRadius))
         let backgroundInsetY = CGFloat(defaults.double(forKey: Pref.backgroundInsetY))
         let scrolling = defaults.bool(forKey: Pref.scrollTitles)
@@ -652,7 +675,7 @@ final class BarController: NSObject {
         }
         let cap = placement.maximumWidth
 
-        func makeContent(_ size: CGFloat, _ family: String, _ traits: Int, _ style: IconStyle) -> BarContent {
+        func makeContent(_ size: CGFloat, _ family: String, _ traits: Int, _ style: IconStyle, color: NSColor) -> BarContent {
             let font = FontResolver.font(family: family, size: size, traits: traits)
             let iconSize = iconSizeLinked ? size : customIconSize
             var glyph: NSAttributedString?
@@ -665,7 +688,7 @@ final class BarController: NSObject {
                     let iconFont = AppIconFont.shared.font(size: iconSize) ?? font
                     glyph = NSAttributedString(
                         string: character,
-                        attributes: [.font: iconFont, .foregroundColor: textColor]
+                        attributes: [.font: iconFont, .foregroundColor: color]
                     )
                 }
             case .native:
@@ -674,7 +697,7 @@ final class BarController: NSObject {
             return BarContent(
                 title: title,
                 font: font,
-                color: textColor,
+                color: color,
                 icon: icon,
                 glyph: glyph,
                 iconSize: iconSize,
@@ -696,7 +719,7 @@ final class BarController: NSObject {
             )
         }
 
-        let titleContent = makeContent(fontSize, fontFamily, fontTraits, iconStyle)
+        let titleContent = makeContent(fontSize, fontFamily, fontTraits, iconStyle, color: textColor)
         var size = fontSize
         var content = titleContent
         view.content = content
@@ -706,7 +729,7 @@ final class BarController: NSObject {
             let minimum = max(8, fontSize * 0.6)
             while natural > cap && size > minimum + 0.001 {
                 size = max(minimum, size - 0.5)
-                content = makeContent(size, fontFamily, fontTraits, iconStyle)
+                content = makeContent(size, fontFamily, fontTraits, iconStyle, color: textColor)
                 view.content = content
                 natural = view.naturalWidth(forHeight: barHeight)
             }
@@ -715,7 +738,7 @@ final class BarController: NSObject {
         var statusContent: BarContent?
         if showStatusItem {
             if defaults.bool(forKey: Pref.statusItemMirrorsTitle) {
-                statusContent = titleContent
+                statusContent = makeContent(fontSize, fontFamily, fontTraits, iconStyle, color: statusTextColor)
             } else {
                 let statusStyle = IconStyle(
                     rawValue: defaults.string(forKey: Pref.statusItemIconStyle) ?? ""
@@ -724,7 +747,8 @@ final class BarController: NSObject {
                     CGFloat(defaults.double(forKey: Pref.statusItemFontSize)),
                     defaults.string(forKey: Pref.statusItemFontFamily) ?? "",
                     defaults.integer(forKey: Pref.statusItemFontTraits),
-                    statusStyle
+                    statusStyle,
+                    color: statusTextColor
                 )
             }
         }

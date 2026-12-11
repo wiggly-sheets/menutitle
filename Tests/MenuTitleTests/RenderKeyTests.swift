@@ -28,7 +28,7 @@ final class RenderKeyTests: XCTestCase {
         // Inclusion guard: every listed key reaches the render key.
         // Completeness against what apply() reads is pinned by the count
         // tripwire — bump it deliberately when the list changes.
-        XCTAssertEqual(Pref.renderRelevantKeys.count, 42)
+        XCTAssertEqual(Pref.renderRelevantKeys.count, 43)
         let base = Pref.renderKey(defaults: defaults)
         for key in Pref.renderRelevantKeys {
             defaults.set("sentinel", forKey: key)

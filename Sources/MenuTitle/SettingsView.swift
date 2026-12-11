@@ -56,6 +56,7 @@ struct SettingsView: View {
     @AppStorage(Pref.iconSize) private var iconSize = 14.0
     @AppStorage(Pref.fontUpdateMode) private var fontUpdateMode = FontUpdateMode.automatic.rawValue
     @AppStorage(Pref.backgroundStyle) private var backgroundStyle = BarBackgroundStyle.liquidGlass.rawValue
+    @AppStorage(Pref.textColorMode) private var textColorMode = TextColorMode.standard.rawValue
     @AppStorage(Pref.useCustomTextColor) private var useCustomTextColor = false
     @AppStorage(Pref.textColorHex) private var textColorHex = "#FFFFFF"
     @AppStorage(Pref.useCustomBackgroundColor) private var useCustomBackgroundColor = false
@@ -127,6 +128,43 @@ struct SettingsView: View {
         )
     }
 
+    private var previewTextColor: Color {
+        let mode = TextColorMode(rawValue: textColorMode) ?? .standard
+        switch mode {
+        case .custom:
+            return textColorBinding.wrappedValue
+        case .standard:
+            return Color(nsColor: .labelColor)
+        case .automatic:
+            guard let screen = NSScreen.main else { return .secondary }
+            return Color(nsColor: AutoTextColor.resolvedColor(
+                mode: .automatic,
+                customHex: textColorHex,
+                screen: screen,
+                barHeight: MenuBarGeometry.height(for: screen),
+                background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
+                backgroundColor: useCustomBackgroundColor
+                    ? NSColor(hex: backgroundColorHex)
+                    : nil,
+                backgroundOpacity: backgroundOpacity
+            ))
+        }
+    }
+
+    private var previewBackdropColor: Color {
+        guard textColorMode == TextColorMode.automatic.rawValue, let screen = NSScreen.main else { return .clear }
+        let backdrop = AutoTextColor.backdropColor(
+            screen: screen,
+            barHeight: MenuBarGeometry.height(for: screen),
+            background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
+            backgroundColor: useCustomBackgroundColor
+                ? NSColor(hex: backgroundColorHex)
+                : nil,
+            backgroundOpacity: backgroundOpacity
+        )
+        return Color(nsColor: backdrop ?? .clear)
+    }
+
     private var backgroundColorBinding: Binding<Color> {
         Binding(
             get: { Color(nsColor: NSColor(hex: backgroundColorHex) ?? .windowBackgroundColor) },
@@ -174,6 +212,8 @@ struct SettingsView: View {
             accessibilityTrusted = AXIsProcessTrusted()
             launchAtLogin = LaunchAtLogin.isEnabled
             loginNeedsApproval = LaunchAtLogin.needsApproval
+            // Move the old custom-color toggle into the text color mode.
+            textColorMode = TextColorMode.current().rawValue
             // Move the old single position into the two display kinds.
             notchedPosition = PanelPosition.current(notched: true).rawValue
             notNotchedPosition = PanelPosition.current(notched: false).rawValue
@@ -286,22 +326,33 @@ struct SettingsView: View {
                 sliderRow("Extra vertical inset", value: $backgroundInsetY, range: 0...14, unit: "pt")
             }
 
-            Toggle("Custom text color", isOn: $useCustomTextColor)
-            if useCustomTextColor {
-                ColorPicker("Text color", selection: textColorBinding, supportsOpacity: false)
+            Picker("Text color", selection: $textColorMode) {
+                ForEach(TextColorMode.allCases) { mode in
+                    Text(mode.title).tag(mode.rawValue)
+                }
+            }
+            .onChange(of: textColorMode) { _, newValue in
+                // Keep the legacy toggle in sync for downgrades to older builds.
+                useCustomTextColor = newValue == TextColorMode.custom.rawValue
+            }
+            if textColorMode == TextColorMode.custom.rawValue {
+                ColorPicker("Custom text color", selection: textColorBinding, supportsOpacity: false)
             }
 
             HStack {
                 Spacer()
                 Text("Window Title")
                     .font(previewFont)
-                    .foregroundColor(useCustomTextColor ? textColorBinding.wrappedValue : .secondary)
+                    .foregroundColor(previewTextColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(previewBackdropColor))
                 Spacer()
             }
         } header: {
             Text("Appearance")
         } footer: {
-            Text("The font panel sets the family, style, and size. The size slider stays in sync. Linked padding applies one value to all four sides; unlinked, each side is independent. Extra vertical inset trims the top and bottom further.")
+            Text("The font panel sets the family, style, and size. The size slider stays in sync. Linked padding applies one value to all four sides; unlinked, each side is independent. Extra vertical inset trims the top and bottom further. Auto from wallpaper picks solid black or white from the wallpaper behind the menu bar; with a solid background, the fill blends over the wallpaper first.")
         }
     }
 

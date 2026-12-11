@@ -34,6 +34,7 @@ enum Pref {
     static let backgroundStyle = "backgroundStyle"
     static let useCustomTextColor = "useCustomTextColor"
     static let textColorHex = "textColorHex"
+    static let textColorMode = "textColorMode"
     static let useCustomBackgroundColor = "useCustomBackgroundColor"
     static let backgroundColorHex = "backgroundColorHex"
     static let backgroundOpacity = "backgroundOpacity"
@@ -95,6 +96,8 @@ enum Pref {
         backgroundStyle: BarBackgroundStyle.liquidGlass.rawValue,
         useCustomTextColor: false,
         textColorHex: "#FFFFFF",
+        // textColorMode has no registered default: a registered value would
+        // shadow the legacy useCustomTextColor fallback in TextColorMode.current().
         useCustomBackgroundColor: false,
         backgroundColorHex: "#1E1E1E",
         backgroundOpacity: 0.95,
@@ -131,7 +134,7 @@ enum Pref {
             iconStyle, iconSizeLinked, iconSize,
             truncationStyle, maxLength, scrollTitles, scrollSpeed,
             autoScale, stripBrowserNames, customBrowserSuffixes,
-            backgroundStyle, useCustomTextColor, textColorHex,
+            backgroundStyle, useCustomTextColor, textColorHex, textColorMode,
             useCustomBackgroundColor, backgroundColorHex,
             backgroundOpacity, backgroundCornerRadius, backgroundInsetY,
             showPanel, showStatusItem, lockPosition,
@@ -180,6 +183,32 @@ enum BarBackgroundStyle: String, CaseIterable, Identifiable {
         case .transparent: return "Transparent"
         case .outline: return "Outline"
         }
+    }
+}
+
+enum TextColorMode: String, CaseIterable, Identifiable {
+    case standard
+    case automatic
+    case custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: return "Default"
+        case .automatic: return "Auto from wallpaper"
+        case .custom: return "Custom"
+        }
+    }
+
+    /// Stored mode, falling back to the old custom-color toggle so existing
+    /// settings keep working.
+    static func current(_ defaults: UserDefaults = .standard) -> TextColorMode {
+        if let raw = defaults.string(forKey: Pref.textColorMode),
+           let mode = TextColorMode(rawValue: raw) {
+            return mode
+        }
+        return defaults.bool(forKey: Pref.useCustomTextColor) ? .custom : .standard
     }
 }
 

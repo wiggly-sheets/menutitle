@@ -76,7 +76,7 @@ The title moves as menus change width and stops before the notch or the next men
 - Icon size linked to the text size, or set separately.
 - The app font is not bundled. MenuTitle downloads it when missing and can check GitHub daily or on demand.
 - Background styles: liquid glass, solid, transparent, or outline.
-- Custom text and background colors.
+- Text color: Default, Auto from wallpaper (solid black or white from the wallpaper behind the menu bar; a solid background blends its fill over the wallpaper first), or Custom. Custom background colors too.
 - Background opacity, corner radius, and extra vertical inset.
 - Padding on all four sides of the background, linked or set per side.
 - Font family, style, and size through the native macOS font panel.
