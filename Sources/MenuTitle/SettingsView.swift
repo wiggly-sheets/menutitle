@@ -121,6 +121,28 @@ struct SettingsView: View {
         )
     }
 
+    /// Effective mode without writing defaults: a stored mode wins,
+    /// otherwise fall back to the legacy custom-color toggle. Writing
+    /// the migrated value back would shadow that fallback on downgrade.
+    private var effectiveTextColorMode: TextColorMode {
+        if let raw = UserDefaults.standard.string(forKey: Pref.textColorMode),
+           let mode = TextColorMode(rawValue: raw) {
+            return mode
+        }
+        return TextColorMode.current()
+    }
+
+    private var textColorModeBinding: Binding<TextColorMode> {
+        Binding(
+            get: { effectiveTextColorMode },
+            set: { mode in
+                textColorMode = mode.rawValue
+                // Keep the legacy toggle in sync for downgrades to older builds.
+                useCustomTextColor = mode == .custom
+            }
+        )
+    }
+
     private var textColorBinding: Binding<Color> {
         Binding(
             get: { Color(nsColor: NSColor(hex: textColorHex) ?? .labelColor) },
@@ -129,7 +151,7 @@ struct SettingsView: View {
     }
 
     private var previewTextColor: Color {
-        let mode = TextColorMode(rawValue: textColorMode) ?? .standard
+        let mode = effectiveTextColorMode
         switch mode {
         case .custom:
             return textColorBinding.wrappedValue
@@ -152,7 +174,7 @@ struct SettingsView: View {
     }
 
     private var previewBackdropColor: Color {
-        guard textColorMode == TextColorMode.automatic.rawValue, let screen = NSScreen.main else { return .clear }
+        guard effectiveTextColorMode == .automatic, let screen = NSScreen.main else { return .clear }
         let backdrop = AutoTextColor.backdropColor(
             screen: screen,
             barHeight: MenuBarGeometry.height(for: screen),
@@ -212,8 +234,6 @@ struct SettingsView: View {
             accessibilityTrusted = AXIsProcessTrusted()
             launchAtLogin = LaunchAtLogin.isEnabled
             loginNeedsApproval = LaunchAtLogin.needsApproval
-            // Move the old custom-color toggle into the text color mode.
-            textColorMode = TextColorMode.current().rawValue
             // Move the old single position into the two display kinds.
             notchedPosition = PanelPosition.current(notched: true).rawValue
             notNotchedPosition = PanelPosition.current(notched: false).rawValue
@@ -326,16 +346,12 @@ struct SettingsView: View {
                 sliderRow("Extra vertical inset", value: $backgroundInsetY, range: 0...14, unit: "pt")
             }
 
-            Picker("Text color", selection: $textColorMode) {
+            Picker("Text color", selection: textColorModeBinding) {
                 ForEach(TextColorMode.allCases) { mode in
-                    Text(mode.title).tag(mode.rawValue)
+                    Text(mode.title).tag(mode)
                 }
             }
-            .onChange(of: textColorMode) { _, newValue in
-                // Keep the legacy toggle in sync for downgrades to older builds.
-                useCustomTextColor = newValue == TextColorMode.custom.rawValue
-            }
-            if textColorMode == TextColorMode.custom.rawValue {
+            if effectiveTextColorMode == .custom {
                 ColorPicker("Custom text color", selection: textColorBinding, supportsOpacity: false)
             }
 
@@ -352,7 +368,7 @@ struct SettingsView: View {
         } header: {
             Text("Appearance")
         } footer: {
-            Text("The font panel sets the family, style, and size. The size slider stays in sync. Linked padding applies one value to all four sides; unlinked, each side is independent. Extra vertical inset trims the top and bottom further. Auto from wallpaper picks solid black or white from the wallpaper behind the menu bar; with a solid background, the fill blends over the wallpaper first.")
+            Text("The font panel sets the family, style, and size. The size slider stays in sync. Linked padding applies one value to all four sides; unlinked, each side is independent. Extra vertical inset trims the top and bottom further. Auto from wallpaper reads the system menu bar appearance, the same black-or-white decision native menus make; with a solid background, the fill blends over the wallpaper first and the color is computed from that blend. A panel in Custom position samples the wallpaper behind the panel itself instead.")
         }
     }
 

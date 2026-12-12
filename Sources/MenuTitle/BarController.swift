@@ -546,23 +546,57 @@ final class BarController: NSObject {
         // Resolved before the render key so a wallpaper change that flips
         // auto black/white re-renders on the next refresh poll.
         let textColorMode = TextColorMode.current(defaults)
+        // Custom floating position: sample wallpaper behind the panel's
+        // actual frame, not the menu bar strip. Frame estimate comes
+        // from the live panel frame once shown, else the saved drag
+        // origin with a nominal width; the next poll after first show
+        // uses the real frame. Preset positions keep probe/strip logic.
+        var sampleRect: NSRect?
+        var sampleScreen: NSScreen?
+        if PanelPosition.current(notched: MenuBarGeometry.notchBounds(for: screen) != nil, defaults: defaults) == .custom,
+           defaults.bool(forKey: Pref.showPanel) {
+            let estimated: NSRect?
+            if panel.frame.width >= 1, panel.frame.height >= 1 {
+                estimated = panel.frame
+            } else if let saved = PanelPositionStore.savedPosition(for: panel.screen ?? screen) ?? PanelPositionStore.savedPosition(for: screen) {
+                estimated = NSRect(origin: saved, size: NSSize(width: 200, height: barHeight))
+            } else {
+                estimated = nil
+            }
+            if let estimated {
+                let center = NSPoint(x: estimated.midX, y: estimated.midY)
+                if let containing = NSScreen.screens.first(where: { $0.frame.contains(center) }) {
+                    let clipped = estimated.intersection(containing.frame)
+                    if !clipped.isNull, clipped.width >= 1, clipped.height >= 1 {
+                        sampleRect = clipped
+                        sampleScreen = containing
+                    }
+                }
+            }
+        }
         let textColor = AutoTextColor.resolvedColor(
             mode: textColorMode,
             customHex: defaults.string(forKey: Pref.textColorHex) ?? "",
-            screen: screen,
+            screen: sampleScreen ?? screen,
             barHeight: barHeight,
             background: background,
             backgroundColor: backgroundColor,
-            backgroundOpacity: backgroundOpacity
+            backgroundOpacity: backgroundOpacity,
+            sampleRect: sampleRect
         )
         // Status item text sits directly on the menu bar, with no panel fill
         // behind it, so auto mode resolves it from the wallpaper alone.
+        // Sampling fallback (probe unavailable) needs primary screen bar
+        // height, not panel screen height (notch vs external differ).
+        let statusBarHeight = NSScreen.screens.first.map { MenuBarGeometry.height(for: $0) } ?? barHeight
         let statusTextColor = textColorMode == .automatic
             ? AutoTextColor.resolvedColor(
                 mode: .automatic,
                 customHex: "",
-                screen: screen,
-                barHeight: barHeight,
+                // Status item lives in the primary menu bar (same bar as
+                // the appearance probe), whatever screen the panel is on.
+                screen: NSScreen.screens.first,
+                barHeight: statusBarHeight,
                 background: .transparent,
                 backgroundColor: nil,
                 backgroundOpacity: 1

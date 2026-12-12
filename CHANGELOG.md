@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Auto text color mode that picks solid black or white text from the wallpaper behind the menu bar. A solid background blends its fill over the wallpaper first. The Default and Custom text color modes remain.
+- Auto text color mode that reads the system menu bar appearance, the same black-or-white decision native menus make. A solid background blends its fill over the wallpaper first and the color is computed from that blend. A panel dragged clear of the menu bar in Custom position samples the wallpaper behind the panel itself. The Default and Custom text color modes remain.
 - Option to hide the title when a window covers the menu bar, such as an app that draws over it in its own full screen mode. Off by default; turn it on in Settings.
 - With that option on, a second setting reveals the title while the pointer is at the top edge of the screen, like revealing an auto-hidden menu bar.
 
