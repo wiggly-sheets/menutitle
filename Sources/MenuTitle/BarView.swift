@@ -203,6 +203,7 @@ final class BarView: NSView {
 
     func resumeScrolling() {
         if let layer = scrollClip?.subviews.first?.layer, layer.speed == 0,
+           !isPointerInside,
            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let pausedTime = layer.timeOffset
             layer.speed = 1
