@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With that option on, a second setting reveals the title while the pointer is at the top edge of the screen, like revealing an auto-hidden menu bar.
 
 ### Fixed
+- Settings help moved from section footers to info markers beside individual settings. Hover shows the tooltip; click pins the same text in a popover.
 - The title hides in a native full-screen app when yabai reports the window as not full screen but its Space as full screen.
 - Settings now reopen on the last pane, keep their window frame, and open with nothing focused. Command-comma opens Settings and Command-Q quits from the menu bar while Settings is open. The title panel and menu bar item expose the title to VoiceOver, and title scrolling and fading respect Reduce Motion.
 - With Reduce Motion on, a scrolling title now truncates with an ellipsis instead of drawing past the panel edge. Turning Reduce Motion on or off now takes effect at once, and hovering the title pauses its scrolling.

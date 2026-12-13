@@ -37,7 +37,11 @@
   reopens on the last pane. Toggle labels are statements, switches in grouped
   Forms use the mini size except group masters, and trailing values use
   `LabeledContent`, per settings.md. Picker and slider labels stay short
-  nouns so rows keep one height. Converting to a `Settings` scene is a
+  nouns so rows keep one height. Help text sits in info markers beside the
+  individual settings (hover shows a tooltip, click pins a popover), the
+  pattern Spacemap uses, instead of paragraph footers under each section.
+  Dynamic status — login approval and errors, font check results — stays
+  visible in the section footer. Converting to a `Settings` scene is a
   lifecycle rewrite, not a restyle, and the Appearance pane is too tall for
   the 640 pt tab guidance without splitting it, which would exceed six tabs.
 - **Custom panel chrome** (glass or solid background, custom drawing): the

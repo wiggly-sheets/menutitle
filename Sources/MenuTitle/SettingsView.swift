@@ -308,7 +308,7 @@ struct SettingsView: View {
                 }
             }
 
-            LabeledContent("Font") {
+            LabeledContent {
                 HStack {
                     Text(fontDescription(fontFamily, fontTraits))
                         .foregroundStyle(.secondary)
@@ -317,6 +317,8 @@ struct SettingsView: View {
                     Spacer()
                     FontPanelButton(family: $fontFamily, size: $fontSize, traits: $fontTraits)
                 }
+            } label: {
+                SettingsHelpLabel("Font", help: "The font panel sets the family, style, and size. The size slider stays in sync.")
             }
 
             sliderRow("Size", value: $fontSize, range: 8...18, unit: "pt")
@@ -326,7 +328,9 @@ struct SettingsView: View {
                     sliderRow("Icon size", value: $iconSize, range: 8...28, unit: "pt")
                 }
             }
-            Toggle("Padding is the same on all sides", isOn: paddingLinkBinding)
+            Toggle(isOn: paddingLinkBinding) {
+                SettingsHelpLabel("Padding is the same on all sides", help: "Linked padding applies one value to all four sides. Unlinked, each side is independent.")
+            }
             if paddingLinked {
                 sliderRow("Padding", value: $padding, range: 0...24, unit: "pt")
             } else {
@@ -351,13 +355,15 @@ struct SettingsView: View {
                 }
                 sliderRow("Opacity", value: $backgroundOpacity, range: 0...1, step: 0.05, unit: "")
                 sliderRow("Corner radius", value: $backgroundCornerRadius, range: 0...24, unit: "pt")
-                sliderRow("Extra vertical inset", value: $backgroundInsetY, range: 0...14, unit: "pt")
+                sliderRow("Extra vertical inset", value: $backgroundInsetY, range: 0...14, unit: "pt", help: "Trims the top and bottom of the panel further.")
             }
 
-            Picker("Text color", selection: textColorModeBinding) {
+            Picker(selection: textColorModeBinding) {
                 ForEach(TextColorMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
+            } label: {
+                SettingsHelpLabel("Text color", help: "Auto from wallpaper reads the system menu bar appearance, the same black-or-white decision native menus make. With a solid background, the fill blends over the wallpaper first and the color is computed from that blend. A panel in Custom position samples the wallpaper behind the panel itself instead.")
             }
             if effectiveTextColorMode == .custom {
                 ColorPicker("Custom text color", selection: textColorBinding, supportsOpacity: false)
@@ -375,8 +381,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("Appearance")
-        } footer: {
-            Text("The font panel sets the family, style, and size. The size slider stays in sync. Linked padding applies one value to all four sides; unlinked, each side is independent. Extra vertical inset trims the top and bottom further. Auto from wallpaper reads the system menu bar appearance, the same black-or-white decision native menus make; with a solid background, the fill blends over the wallpaper first and the color is computed from that blend. A panel in Custom position samples the wallpaper behind the panel itself instead.")
         }
     }
 
@@ -399,9 +403,10 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("Title clicks")
-        } footer: {
-            Text("App actions apply to the app that owns the shown window.")
+            HStack(spacing: 6) {
+                Text("Title clicks")
+                SettingsHelpBadge(text: "App actions apply to the app that owns the shown window.")
+            }
         }
 
         if showStatusItem {
@@ -439,7 +444,7 @@ struct SettingsView: View {
                 }
             }
 
-            LabeledContent("Maximum title length") {
+            LabeledContent {
                 HStack {
                     Slider(
                         value: Binding(
@@ -454,13 +459,19 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 56, alignment: .trailing)
                 }
+            } label: {
+                SettingsHelpLabel("Maximum title length", help: "Counts characters. Applies when scrolling is off.")
             }
 
-            Toggle("Scroll titles that are too long", isOn: $scrollTitles)
-            if scrollTitles {
-                sliderRow("Scroll speed", value: $scrollSpeed, range: 10...120, step: 5, unit: "pt/s")
+            Toggle(isOn: $scrollTitles) {
+                SettingsHelpLabel("Scroll titles that are too long", help: "Scrolling moves a title that is wider than the space available.")
             }
-            Toggle("Shrink text to fit the available width", isOn: $autoScale)
+            if scrollTitles {
+                sliderRow("Scroll speed", value: $scrollSpeed, range: 10...120, step: 5, unit: "pt/s", help: "How fast the scrolling title moves.")
+            }
+            Toggle(isOn: $autoScale) {
+                SettingsHelpLabel("Shrink text to fit the available width", help: "Reduces the font size before shortening the title.")
+            }
                 .controlSize(.mini)
             Toggle("Hide the title while a menu is open", isOn: $hideOnMenuOpen)
                 .controlSize(.mini)
@@ -469,7 +480,9 @@ struct SettingsView: View {
                 Toggle("Reveal the title at the top edge of the screen", isOn: $revealAtTopOfScreen)
                     .controlSize(.mini)
             }
-            Toggle("Strip browser and profile names", isOn: $stripBrowserNames)
+            Toggle(isOn: $stripBrowserNames) {
+                SettingsHelpLabel("Strip browser and profile names", help: "Browser names are detected from the window's app. Custom suffixes apply only in browsers.")
+            }
             if stripBrowserNames {
                 TextField(
                     "Custom suffixes",
@@ -479,32 +492,30 @@ struct SettingsView: View {
             }
         } header: {
             Text("Long titles")
-        } footer: {
-            Text("Max length counts characters and applies when scrolling is off. Scrolling moves a title that is wider than the space available. Shrink text to fit reduces the font size before shortening. Scroll speed sets how fast the title moves. Browser names are detected from the window's app. Custom suffixes apply only in browsers.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
     private var position: some View {
         Section {
-            Picker("Show the title", selection: placementMode) {
+            Picker(selection: placementMode) {
                 ForEach(PlacementMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
+            } label: {
+                SettingsHelpLabel("Show the title", help: "Both can be shown at once. The menu bar item always uses the same title text.")
             }
         } header: {
             Text("Where to show")
-        } footer: {
-            Text("Both can be shown at once. The menu bar item always uses the same title text.")
         }
 
         Section {
-            Picker("Notched display", selection: $notchedPosition) {
+            Picker(selection: $notchedPosition) {
                 ForEach(PanelPosition.options(notched: true)) { mode in
                     Text(mode.title).tag(mode.rawValue)
                 }
+            } label: {
+                SettingsHelpLabel("Notched display", help: "Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
             }
 
             Picker("Display without a notch", selection: $notNotchedPosition) {
@@ -515,7 +526,9 @@ struct SettingsView: View {
 
             if notchedPosition == PanelPosition.custom.rawValue
                 || notNotchedPosition == PanelPosition.custom.rawValue {
-                Toggle("Lock the custom position", isOn: $lockPosition)
+                Toggle(isOn: $lockPosition) {
+                    SettingsHelpLabel("Lock the custom position", help: "Drag the title to move it. The position is remembered.")
+                }
                     .controlSize(.mini)
             }
 
@@ -523,16 +536,17 @@ struct SettingsView: View {
             sliderRow("Left inset", value: $leftInset, range: 0...600, unit: "pt")
             sliderRow("Max width", value: $maxWidth, range: 80...800, unit: "pt")
         } header: {
-            Text("Title bar position")
-        } footer: {
-            Text("Each display uses the position for its kind. Drag the title to move it; the position is remembered. Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("Title bar position")
+                SettingsHelpBadge(text: "Each display uses the position for its kind.")
+            }
         }
 
         if showStatusItem {
             Section {
-                Toggle("Menu bar item uses the title appearance", isOn: $statusItemMirrorsTitle)
+                Toggle(isOn: $statusItemMirrorsTitle) {
+                    SettingsHelpLabel("Menu bar item uses the title appearance", help: "Turn this off to give the menu bar item its own font and icon.")
+                }
 
                 if !statusItemMirrorsTitle {
                     Picker("Item icon", selection: $statusItemIconStyle) {
@@ -560,8 +574,6 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("Menu bar item")
-            } footer: {
-                Text("Turn off the setting above to give the menu bar item its own font and icon.")
             }
         }
     }
@@ -593,7 +605,7 @@ struct SettingsView: View {
         }
 
         Section {
-            LabeledContent("App font") {
+            LabeledContent {
                 HStack {
                     Text(fontLoaded
                         ? (fontRelease.isEmpty ? "Installed" : "Installed \(fontRelease)")
@@ -604,6 +616,8 @@ struct SettingsView: View {
                     }
                     .disabled(fontChecking)
                 }
+            } label: {
+                SettingsHelpLabel("App font", help: "sketchybar-app-font.ttf is not installed. MenuTitle downloads it from GitHub in the background. You can also install it with SketchyBar.")
             }
 
             Picker("Font updates", selection: $fontUpdateMode) {
@@ -614,19 +628,18 @@ struct SettingsView: View {
         } header: {
             Text("App font")
         } footer: {
-            if !fontLoaded {
-                Text("sketchybar-app-font.ttf is not installed. MenuTitle downloads it from GitHub in the background. You can also install it with SketchyBar.")
-            }
             if let fontStatus {
                 Text(fontStatus)
             }
         }
 
         Section {
-            LabeledContent("yabai") {
+            LabeledContent {
                 Text(Yabai.path ?? "Not found")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } label: {
+                SettingsHelpLabel("yabai", help: "MenuTitle reads the focused window's title from yabai.")
             }
 
             Button("Quit MenuTitle") {
@@ -643,6 +656,7 @@ struct SettingsView: View {
                     .fill(accessibilityTrusted ? Color.green : Color.orange)
                     .frame(width: 8, height: 8)
                 Text(accessibilityTrusted ? "Accessibility: Allowed" : "Accessibility: Not allowed")
+                SettingsHelpBadge(text: "MenuTitle reads the front app's menu bar so the title stays clear of the menus. Positioning pauses until access is granted.")
                 Spacer()
                 if !accessibilityTrusted {
                     Button("Grant…") {
@@ -652,8 +666,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("Permissions")
-        } footer: {
-            Text("MenuTitle reads the front app's menu bar so the title stays clear of the menus. Positioning pauses until access is granted.")
         }
     }
 
@@ -675,9 +687,10 @@ struct SettingsView: View {
         value: Binding<Double>,
         range: ClosedRange<Double>,
         step: Double = 1,
-        unit: String
+        unit: String,
+        help: String? = nil
     ) -> some View {
-        LabeledContent(label) {
+        LabeledContent {
             HStack {
                 Slider(value: value, in: range, step: step)
                 Text(step < 1 ? String(format: "%.1f %@", value.wrappedValue, unit) : "\(Int(value.wrappedValue)) \(unit)")
@@ -685,6 +698,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 56, alignment: .trailing)
             }
+        } label: {
+            SettingsHelpLabel(label, help: help)
         }
     }
 }
