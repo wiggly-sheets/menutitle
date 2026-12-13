@@ -28,6 +28,9 @@ struct BarContent {
 final class BarView: NSView {
     var content: BarContent? {
         didSet {
+            setAccessibilityElement(true)
+            setAccessibilityRole(.staticText)
+            setAccessibilityLabel(content?.title)
             stopScrolling()
             needsDisplay = true
             updateScrolling()
@@ -91,6 +94,7 @@ final class BarView: NSView {
         let text = styledTitle(content.title, content: content)
 
         guard content.scrolling, text.size().width > rect.width + 1,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               window?.isVisible == true else {
             pauseScrolling()
             return

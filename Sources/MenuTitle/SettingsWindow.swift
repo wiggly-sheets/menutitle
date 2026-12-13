@@ -13,14 +13,16 @@ final class SettingsWindow {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "MenuTitle"
+            window.title = "Settings"
             window.isReleasedWhenClosed = false
             window.minSize = NSSize(width: 680, height: 520)
             let hosting = NSHostingView(rootView: SettingsView())
             hosting.frame = window.contentView?.bounds ?? .zero
             hosting.autoresizingMask = [.width, .height]
             window.contentView?.addSubview(hosting)
-            window.center()
+            let hasSavedFrame = UserDefaults.standard.string(forKey: "NSWindow Frame SettingsWindow") != nil
+            window.setFrameAutosaveName("SettingsWindow")
+            if !hasSavedFrame { window.center() }
             self.window = window
         }
 

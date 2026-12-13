@@ -49,6 +49,8 @@ final class StatusItemController: NSObject {
         ))
 
         button.attributedTitle = title
+        button.toolTip = content.title
+        button.setAccessibilityLabel(content.title)
         button.image = content.icon
         button.imagePosition = content.icon == nil ? .noImage : .imageLeading
     }

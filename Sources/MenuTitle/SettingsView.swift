@@ -92,7 +92,7 @@ struct SettingsView: View {
     @AppStorage(Pref.notchedPosition) private var notchedPosition = PanelPosition.menus.rawValue
     @AppStorage(Pref.notNotchedPosition) private var notNotchedPosition = PanelPosition.menus.rawValue
 
-    @State private var pane: SettingsPane? = .appearance
+    @AppStorage(Pref.settingsPane) private var paneRaw = SettingsPane.appearance.rawValue
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var loginError: String?
     @State private var loginNeedsApproval = LaunchAtLogin.needsApproval
@@ -104,6 +104,13 @@ struct SettingsView: View {
 
     private var previewFont: Font {
         Font(FontResolver.font(family: fontFamily, size: fontSize, traits: fontTraits))
+    }
+
+    private var paneSelection: Binding<SettingsPane?> {
+        Binding(
+            get: { SettingsPane(rawValue: paneRaw) },
+            set: { if let pane = $0 { paneRaw = pane.rawValue } }
+        )
     }
 
     private var paddingLinkBinding: Binding<Bool> {
@@ -210,7 +217,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsPane.allCases, selection: $pane) { section in
+            List(SettingsPane.allCases, selection: paneSelection) { section in
                 Label(section.title, systemImage: section.icon)
                     .tag(section)
             }
@@ -218,7 +225,7 @@ struct SettingsView: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 185, max: 220)
         } detail: {
             Group {
-                if let pane {
+                if let pane = SettingsPane(rawValue: paneRaw) {
                     Form {
                         content(for: pane)
                     }
@@ -230,6 +237,7 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 680, minHeight: 520)
+        .noInitialFocus()
         .onAppear {
             accessibilityTrusted = AXIsProcessTrusted()
             launchAtLogin = LaunchAtLogin.isEnabled
@@ -430,7 +438,6 @@ struct SettingsView: View {
                     Text(style.title).tag(style.rawValue)
                 }
             }
-            .pickerStyle(.segmented)
 
             HStack {
                 Text("Max length").frame(width: 120, alignment: .leading)
@@ -483,7 +490,6 @@ struct SettingsView: View {
                     Text(mode.title).tag(mode)
                 }
             }
-            .pickerStyle(.segmented)
         } header: {
             Text("Where to show")
         } footer: {

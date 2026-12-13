@@ -50,6 +50,7 @@ enum Pref {
     static let panelPosition = "panelPosition"
     static let notchedPosition = "notchedPosition"
     static let notNotchedPosition = "notNotchedPosition"
+    static let settingsPane = "settingsPane"
     static let positionXByDisplay = "positionXByDisplay"
     static let positionYByDisplay = "positionYByDisplay"
     static let statusItemMirrorsTitle = "statusItemMirrorsTitle"

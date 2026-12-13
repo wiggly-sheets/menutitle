@@ -845,7 +845,7 @@ final class BarController: NSObject {
         skipNextFade = false
         if panel.alphaValue < 1 {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.12
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
                 panel.animator().alphaValue = 1
             }
         }
@@ -1009,7 +1009,7 @@ final class BarController: NSObject {
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "Quit MenuTitle", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit MenuTitle", action: #selector(quit), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
 

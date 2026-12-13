@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The title hides in a native full-screen app when yabai reports the window as not full screen but its Space as full screen.
+- Settings now reopen on the last pane, keep their window frame, and open with nothing focused. Command-comma opens Settings and Command-Q quits from the menu bar while Settings is open. The title panel and menu bar item expose the title to VoiceOver, and title scrolling and fading respect Reduce Motion.
 
 ## [1.1.7] - 2026-11-23
 
