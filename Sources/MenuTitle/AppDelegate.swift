@@ -124,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Settings\u{2026} \u{2014} Command-Comma, while Settings is open.
             Quit MenuTitle \u{2014} Command-Q.
             Close Settings \u{2014} Command-W. Minimize Settings \u{2014} Command-M.
+            Hide MenuTitle \u{2014} Command-H. Hide Other Apps \u{2014} Option-Command-H.
+            Cut, Copy, and Paste \u{2014} Command-X, Command-C, and Command-V, for text fields in Settings.
+            Select All \u{2014} Command-A, for text fields in Settings.
             Undo and Redo \u{2014} Command-Z and Shift-Command-Z, for text fields in Settings.
             Title click actions are pointer only and have no shortcuts.
             """

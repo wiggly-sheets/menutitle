@@ -34,9 +34,10 @@
   scene with tabs (settings.md): MenuTitle has no SwiftUI App lifecycle and
   runs as an accessory app with a hand-built `NSApplication`. The Settings
   window keeps the sidebar layout, grouped Forms, apply-at-once behavior, and
-  reopens on the last pane. Row labels are statements, switches in grouped
+  reopens on the last pane. Toggle labels are statements, switches in grouped
   Forms use the mini size except group masters, and trailing values use
-  `LabeledContent`, per settings.md. Converting to a `Settings` scene is a
+  `LabeledContent`, per settings.md. Picker and slider labels stay short
+  nouns so rows keep one height. Converting to a `Settings` scene is a
   lifecycle rewrite, not a restyle, and the Appearance pane is too tall for
   the 640 pt tab guidance without splitting it, which would exceed six tabs.
 - **Custom panel chrome** (glass or solid background, custom drawing): the

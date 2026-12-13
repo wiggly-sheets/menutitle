@@ -52,6 +52,7 @@ final class BarView: NSView {
     private var pressReset: DispatchWorkItem?
 
     private var scrollClip: NSView?
+    private var isPointerInside = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -64,11 +65,11 @@ final class BarView: NSView {
     }
 
     deinit {
-        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
     private func observeAccessibilityOptions() {
-        NotificationCenter.default.addObserver(
+        NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(accessibilityOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
@@ -79,7 +80,7 @@ final class BarView: NSView {
     @objc private func accessibilityOptionsChanged() {
         stopScrolling()
         needsDisplay = true
-        updateScrolling()
+        if !isPointerInside { updateScrolling() }
     }
 
     override func updateTrackingAreas() {
@@ -94,10 +95,12 @@ final class BarView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        pauseScrolling()
+        isPointerInside = true
+        freezeScrolling()
     }
 
     override func mouseExited(with event: NSEvent) {
+        isPointerInside = false
         resumeScrolling()
     }
 
@@ -195,7 +198,23 @@ final class BarView: NSView {
     }
 
     func resumeScrolling() {
+        if let layer = scrollClip?.subviews.first?.layer, layer.speed == 0 {
+            let pausedTime = layer.timeOffset
+            layer.speed = 1
+            layer.timeOffset = 0
+            layer.beginTime = 0
+            let timeSincePause = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            layer.beginTime = timeSincePause
+            return
+        }
         updateScrolling()
+    }
+
+    private func freezeScrolling() {
+        guard let layer = scrollClip?.subviews.first?.layer, layer.speed != 0 else { return }
+        let pausedTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.speed = 0
+        layer.timeOffset = pausedTime
     }
 
     func pauseScrolling() {
