@@ -78,9 +78,11 @@ final class BarView: NSView {
     }
 
     @objc private func accessibilityOptionsChanged() {
+        // Pointer inside: keep the frozen clip untouched until exit.
+        guard !isPointerInside else { return }
         stopScrolling()
         needsDisplay = true
-        if !isPointerInside { updateScrolling() }
+        updateScrolling()
     }
 
     override func updateTrackingAreas() {
@@ -146,8 +148,10 @@ final class BarView: NSView {
 
         guard content.scrolling, text.size().width > rect.width + 1,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              !isPointerInside,
               window?.isVisible == true else {
-            pauseScrolling()
+            // Inside: leave any frozen clip in place for mouseExited.
+            if !isPointerInside { pauseScrolling() }
             return
         }
         guard scrollClip == nil else { return }
@@ -198,7 +202,8 @@ final class BarView: NSView {
     }
 
     func resumeScrolling() {
-        if let layer = scrollClip?.subviews.first?.layer, layer.speed == 0 {
+        if let layer = scrollClip?.subviews.first?.layer, layer.speed == 0,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let pausedTime = layer.timeOffset
             layer.speed = 1
             layer.timeOffset = 0
