@@ -30,6 +30,7 @@ struct SettingsHelpBadge: View {
             Image(systemName: "info.circle")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

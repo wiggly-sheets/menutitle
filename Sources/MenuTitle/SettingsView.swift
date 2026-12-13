@@ -518,10 +518,12 @@ struct SettingsView: View {
                 SettingsHelpLabel("Notched display", help: "Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
             }
 
-            Picker("Display without a notch", selection: $notNotchedPosition) {
+            Picker(selection: $notNotchedPosition) {
                 ForEach(PanelPosition.options(notched: false)) { mode in
                     Text(mode.title).tag(mode.rawValue)
                 }
+            } label: {
+                SettingsHelpLabel("Display without a notch", help: "Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
             }
 
             if notchedPosition == PanelPosition.custom.rawValue
@@ -617,7 +619,7 @@ struct SettingsView: View {
                     .disabled(fontChecking)
                 }
             } label: {
-                SettingsHelpLabel("App font", help: "sketchybar-app-font.ttf is not installed. MenuTitle downloads it from GitHub in the background. You can also install it with SketchyBar.")
+                SettingsHelpLabel("App font", help: fontLoaded ? nil : "sketchybar-app-font.ttf is not installed. MenuTitle downloads it from GitHub in the background. You can also install it with SketchyBar.")
             }
 
             Picker("Font updates", selection: $fontUpdateMode) {
