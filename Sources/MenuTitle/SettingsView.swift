@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import AppKit
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
@@ -12,6 +11,13 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case permissions
 
     var id: String { rawValue }
+
+    /// Stored pane for a saved raw value. A stale or corrupt value (for
+    /// example after a pane rename) falls back to Appearance instead of
+    /// trapping the detail view on a placeholder.
+    static func sanitized(_ raw: String) -> SettingsPane {
+        SettingsPane(rawValue: raw) ?? .appearance
+    }
 
     var title: String {
         switch self {
@@ -108,7 +114,7 @@ struct SettingsView: View {
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(
-            get: { SettingsPane(rawValue: paneRaw) },
+            get: { SettingsPane.sanitized(paneRaw) },
             set: { if let pane = $0 { paneRaw = pane.rawValue } }
         )
     }
@@ -224,17 +230,10 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 160, ideal: 185, max: 220)
         } detail: {
-            Group {
-                if let pane = SettingsPane(rawValue: paneRaw) {
-                    Form {
-                        content(for: pane)
-                    }
-                    .formStyle(.grouped)
-                } else {
-                    Text("Select a setting")
-                        .foregroundStyle(.secondary)
-                }
+            Form {
+                content(for: SettingsPane.sanitized(paneRaw))
             }
+            .formStyle(.grouped)
         }
         .frame(minWidth: 680, minHeight: 520)
         .noInitialFocus()
@@ -309,24 +308,25 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
-                Text("Font").frame(width: 120, alignment: .leading)
-                Text(fontDescription(fontFamily, fontTraits))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                FontPanelButton(family: $fontFamily, size: $fontSize, traits: $fontTraits)
+            LabeledContent("Font") {
+                HStack {
+                    Text(fontDescription(fontFamily, fontTraits))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    FontPanelButton(family: $fontFamily, size: $fontSize, traits: $fontTraits)
+                }
             }
 
             sliderRow("Size", value: $fontSize, range: 8...18, unit: "pt")
             if iconStyle != IconStyle.none.rawValue {
-                Toggle("Link icon size to text size", isOn: $iconSizeLinked)
+                Toggle("Icon size follows text size", isOn: $iconSizeLinked)
                 if !iconSizeLinked {
                     sliderRow("Icon size", value: $iconSize, range: 8...28, unit: "pt")
                 }
             }
-            Toggle("Link padding", isOn: paddingLinkBinding)
+            Toggle("Padding is the same on all sides", isOn: paddingLinkBinding)
             if paddingLinked {
                 sliderRow("Padding", value: $padding, range: 0...24, unit: "pt")
             } else {
@@ -345,7 +345,7 @@ struct SettingsView: View {
             }
 
             if backgroundStyle != BarBackgroundStyle.transparent.rawValue {
-                Toggle("Custom background color", isOn: $useCustomBackgroundColor)
+                Toggle("Use a custom background color", isOn: $useCustomBackgroundColor)
                 if useCustomBackgroundColor {
                     ColorPicker("Background color", selection: backgroundColorBinding, supportsOpacity: false)
                 }
@@ -406,7 +406,7 @@ struct SettingsView: View {
 
         if showStatusItem {
             Section {
-                Toggle("Menu bar item uses these actions", isOn: $statusItemMirrorsClicks)
+                Toggle("Menu bar item uses the same click actions", isOn: $statusItemMirrorsClicks)
                 if !statusItemMirrorsClicks {
                     Picker("Item left click", selection: $statusItemLeftClickAction) {
                         ForEach(ClickAction.allCases) { action in
@@ -439,31 +439,35 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
-                Text("Max length").frame(width: 120, alignment: .leading)
-                Slider(
-                    value: Binding(
-                        get: { Double(maxLength) },
-                        set: { maxLength = Int($0) }
-                    ),
-                    in: 0...120,
-                    step: 1
-                )
-                Text(maxLength == 0 ? "Off" : "\(maxLength)")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 56, alignment: .trailing)
+            LabeledContent("Maximum title length") {
+                HStack {
+                    Slider(
+                        value: Binding(
+                            get: { Double(maxLength) },
+                            set: { maxLength = Int($0) }
+                        ),
+                        in: 0...120,
+                        step: 1
+                    )
+                    Text(maxLength == 0 ? "Off" : "\(maxLength)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 56, alignment: .trailing)
+                }
             }
 
-            Toggle("Scroll long titles", isOn: $scrollTitles)
+            Toggle("Scroll titles that are too long", isOn: $scrollTitles)
             if scrollTitles {
                 sliderRow("Scroll speed", value: $scrollSpeed, range: 10...120, step: 5, unit: "pt/s")
             }
-            Toggle("Shrink text to fit", isOn: $autoScale)
-            Toggle("Hide while a menu bar menu is open", isOn: $hideOnMenuOpen)
-            Toggle("Hide when a window covers the menu bar", isOn: $hideWhenWindowCoversMenuBar)
+            Toggle("Shrink text to fit the available width", isOn: $autoScale)
+                .controlSize(.mini)
+            Toggle("Hide the title while a menu is open", isOn: $hideOnMenuOpen)
+                .controlSize(.mini)
+            Toggle("Hide the title when a window covers the menu bar", isOn: $hideWhenWindowCoversMenuBar)
             if hideWhenWindowCoversMenuBar {
-                Toggle("Reveal when the pointer is at the top edge", isOn: $revealAtTopOfScreen)
+                Toggle("Reveal the title at the top edge of the screen", isOn: $revealAtTopOfScreen)
+                    .controlSize(.mini)
             }
             Toggle("Strip browser and profile names", isOn: $stripBrowserNames)
             if stripBrowserNames {
@@ -485,7 +489,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var position: some View {
         Section {
-            Picker("Show", selection: placementMode) {
+            Picker("Show the title", selection: placementMode) {
                 ForEach(PlacementMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
@@ -511,10 +515,8 @@ struct SettingsView: View {
 
             if notchedPosition == PanelPosition.custom.rawValue
                 || notNotchedPosition == PanelPosition.custom.rawValue {
-                Toggle("Lock position", isOn: $lockPosition)
-                Text("Drag the title to move it. The position is remembered.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle("Lock the custom position", isOn: $lockPosition)
+                    .controlSize(.mini)
             }
 
             sliderRow("Gap", value: $gap, range: 0...40, unit: "pt")
@@ -523,14 +525,14 @@ struct SettingsView: View {
         } header: {
             Text("Title bar position")
         } footer: {
-            Text("Each display uses the position for its kind. Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
+            Text("Each display uses the position for its kind. Drag the title to move it; the position is remembered. Next to app menus follows the front app's menus. Left and right of notch sit beside the camera housing. Centered centers the title on displays without a notch. Custom position follows the drag position saved for each display and can be locked.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
 
         if showStatusItem {
             Section {
-                Toggle("Use title appearance", isOn: $statusItemMirrorsTitle)
+                Toggle("Menu bar item uses the title appearance", isOn: $statusItemMirrorsTitle)
 
                 if !statusItemMirrorsTitle {
                     Picker("Item icon", selection: $statusItemIconStyle) {
@@ -539,18 +541,19 @@ struct SettingsView: View {
                         }
                     }
 
-                    HStack {
-                        Text("Item font").frame(width: 120, alignment: .leading)
-                        Text(fontDescription(statusItemFontFamily, statusItemFontTraits))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        FontPanelButton(
-                            family: $statusItemFontFamily,
-                            size: $statusItemFontSize,
-                            traits: $statusItemFontTraits
-                        )
+                    LabeledContent("Item font") {
+                        HStack {
+                            Text(fontDescription(statusItemFontFamily, statusItemFontTraits))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            FontPanelButton(
+                                family: $statusItemFontFamily,
+                                size: $statusItemFontSize,
+                                traits: $statusItemFontTraits
+                            )
+                        }
                     }
 
                     sliderRow("Item size", value: $statusItemFontSize, range: 8...18, unit: "pt")
@@ -558,7 +561,7 @@ struct SettingsView: View {
             } header: {
                 Text("Menu bar item")
             } footer: {
-                Text("Turn off Use title appearance to give the menu bar item its own font and icon.")
+                Text("Turn off the setting above to give the menu bar item its own font and icon.")
             }
         }
     }
@@ -566,7 +569,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var general: some View {
         Section {
-            Toggle("Launch at login", isOn: Binding(
+            Toggle("Open MenuTitle at login", isOn: Binding(
                 get: { launchAtLogin },
                 set: { enabled in
                     launchAtLogin = enabled
@@ -579,36 +582,28 @@ struct SettingsView: View {
                     loginNeedsApproval = LaunchAtLogin.needsApproval
                 }
             ))
-
-            if let loginError {
-                Text(loginError).font(.caption).foregroundStyle(.red)
-            }
-
+            .controlSize(.mini)
+        } footer: {
             if loginNeedsApproval {
                 Text("Approve MenuTitle in System Settings > General > Login Items.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            }
+            if let loginError {
+                Text(loginError).foregroundStyle(.red)
             }
         }
 
         Section {
-            HStack {
-                Text("App font").frame(width: 120, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
+            LabeledContent("App font") {
+                HStack {
                     Text(fontLoaded
                         ? (fontRelease.isEmpty ? "Installed" : "Installed \(fontRelease)")
                         : "Not installed")
-                    if let fontStatus {
-                        Text(fontStatus)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(fontChecking ? "Checking…" : "Check Now") {
+                        checkAppFont()
                     }
+                    .disabled(fontChecking)
                 }
-                Spacer()
-                Button(fontChecking ? "Checking…" : "Check Now") {
-                    checkAppFont()
-                }
-                .disabled(fontChecking)
             }
 
             Picker("Font updates", selection: $fontUpdateMode) {
@@ -622,12 +617,13 @@ struct SettingsView: View {
             if !fontLoaded {
                 Text("sketchybar-app-font.ttf is not installed. MenuTitle downloads it from GitHub in the background. You can also install it with SketchyBar.")
             }
+            if let fontStatus {
+                Text(fontStatus)
+            }
         }
 
         Section {
-            HStack {
-                Text("yabai")
-                Spacer()
+            LabeledContent("yabai") {
                 Text(Yabai.path ?? "Not found")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -646,7 +642,7 @@ struct SettingsView: View {
                 Circle()
                     .fill(accessibilityTrusted ? Color.green : Color.orange)
                     .frame(width: 8, height: 8)
-                Text(accessibilityTrusted ? "Accessibility access granted" : "Accessibility access required")
+                Text(accessibilityTrusted ? "Accessibility: Allowed" : "Accessibility: Not allowed")
                 Spacer()
                 if !accessibilityTrusted {
                     Button("Grant…") {
@@ -654,12 +650,10 @@ struct SettingsView: View {
                     }
                 }
             }
-
-            Text("MenuTitle reads the front app's menu bar so the title stays clear of the menus. Positioning pauses until access is granted.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         } header: {
             Text("Permissions")
+        } footer: {
+            Text("MenuTitle reads the front app's menu bar so the title stays clear of the menus. Positioning pauses until access is granted.")
         }
     }
 
@@ -683,13 +677,14 @@ struct SettingsView: View {
         step: Double = 1,
         unit: String
     ) -> some View {
-        HStack {
-            Text(label).frame(width: 120, alignment: .leading)
-            Slider(value: value, in: range, step: step)
-            Text(step < 1 ? String(format: "%.1f %@", value.wrappedValue, unit) : "\(Int(value.wrappedValue)) \(unit)")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .trailing)
+        LabeledContent(label) {
+            HStack {
+                Slider(value: value, in: range, step: step)
+                Text(step < 1 ? String(format: "%.1f %@", value.wrappedValue, unit) : "\(Int(value.wrappedValue)) \(unit)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .trailing)
+            }
         }
     }
 }

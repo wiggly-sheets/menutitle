@@ -53,6 +53,54 @@ final class BarView: NSView {
 
     private var scrollClip: NSView?
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        observeAccessibilityOptions()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        observeAccessibilityOptions()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func observeAccessibilityOptions() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(accessibilityOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: NSWorkspace.shared
+        )
+    }
+
+    @objc private func accessibilityOptionsChanged() {
+        stopScrolling()
+        needsDisplay = true
+        updateScrolling()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        pauseScrolling()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        resumeScrolling()
+    }
+
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -193,7 +241,8 @@ final class BarView: NSView {
 
         if content.scrolling {
             if scrollClip == nil {
-                drawTitle(styledTitle(content.title, content: content), in: textRect, offsetY: offsetY)
+                let title = truncated(content.title, content: content, width: textRect.width)
+                drawTitle(styledTitle(title, content: content), in: textRect, offsetY: offsetY)
             }
         } else {
             let title = truncated(content.title, content: content, width: textRect.width)
