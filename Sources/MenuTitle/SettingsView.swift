@@ -180,20 +180,24 @@ struct SettingsView: View {
     }
 
     private var previewBackdropColor: Color {
-        if effectiveTextColorMode == .automatic, let screen = NSScreen.main {
-            let backdrop = AutoTextColor.backdropColor(
-                screen: screen,
-                barHeight: MenuBarGeometry.height(for: screen),
-                background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
-                backgroundColor: useCustomBackgroundColor
-                    ? NSColor(hex: backgroundColorHex)
-                    : nil,
-                backgroundOpacity: backgroundOpacity
-            )
-            return Color(nsColor: backdrop ?? .clear)
+        // Title background set: preview sits on the real background, no surprises.
+        // Nil backdrop (no sample, no solid fill) falls through to the chip below.
+        if backgroundStyle != BarBackgroundStyle.transparent.rawValue,
+           let screen = NSScreen.main,
+           let backdrop = AutoTextColor.backdropColor(
+               screen: screen,
+               barHeight: MenuBarGeometry.height(for: screen),
+               background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
+               backgroundColor: useCustomBackgroundColor
+                   ? NSColor(hex: backgroundColorHex)
+                   : nil,
+               backgroundOpacity: backgroundOpacity
+           ) {
+            return Color(nsColor: backdrop)
         }
-        // Custom text can match the Form background (white on light, dark on dark).
-        // Paint an opposite-luminance chip behind the preview. shortcut: ignores text alpha.
+        // No title background: Custom text can match the Form background (white on
+        // light, dark on dark). Settings-side chip in opposite luminance keeps it
+        // legible there; the actual title bar gets no chip. shortcut: ignores alpha.
         guard effectiveTextColorMode == .custom else { return .clear }
         let text = NSColor(hex: textColorHex) ?? .labelColor
         let rgb = text.usingColorSpace(.sRGB) ?? text
