@@ -138,8 +138,8 @@ struct SettingsView: View {
     /// otherwise fall back to the legacy custom-color toggle. Writing
     /// the migrated value back would shadow that fallback on downgrade.
     private var effectiveTextColorMode: TextColorMode {
-        if let raw = UserDefaults.standard.string(forKey: Pref.textColorMode),
-           let mode = TextColorMode(rawValue: raw) {
+        if UserDefaults.standard.object(forKey: Pref.textColorMode) != nil,
+           let mode = TextColorMode(rawValue: textColorMode) {
             return mode
         }
         return TextColorMode.current()
@@ -156,18 +156,11 @@ struct SettingsView: View {
         )
     }
 
-    private var textColorBinding: Binding<Color> {
-        Binding(
-            get: { Color(nsColor: NSColor(hex: textColorHex) ?? .labelColor) },
-            set: { textColorHex = NSColor($0).hexRGB }
-        )
-    }
-
     private var previewTextColor: Color {
         let mode = effectiveTextColorMode
         switch mode {
         case .custom:
-            return textColorBinding.wrappedValue
+            return Color(nsColor: NSColor(hex: textColorHex) ?? .labelColor)
         case .standard:
             return Color(nsColor: .labelColor)
         case .automatic:
@@ -198,13 +191,6 @@ struct SettingsView: View {
             backgroundOpacity: backgroundOpacity
         )
         return Color(nsColor: backdrop ?? .clear)
-    }
-
-    private var backgroundColorBinding: Binding<Color> {
-        Binding(
-            get: { Color(nsColor: NSColor(hex: backgroundColorHex) ?? .windowBackgroundColor) },
-            set: { backgroundColorHex = NSColor($0).hexRGB }
-        )
     }
 
     private var placementMode: Binding<PlacementMode> {
@@ -351,7 +337,9 @@ struct SettingsView: View {
             if backgroundStyle != BarBackgroundStyle.transparent.rawValue {
                 Toggle("Use a custom background color", isOn: $useCustomBackgroundColor)
                 if useCustomBackgroundColor {
-                    ColorPicker("Background color", selection: backgroundColorBinding, supportsOpacity: false)
+                    LabeledContent("Background color") {
+                        ColorPanelButton(hex: $backgroundColorHex, fallback: .windowBackgroundColor)
+                    }
                 }
                 sliderRow("Opacity", value: $backgroundOpacity, range: 0...1, step: 0.05, unit: "")
                 sliderRow("Corner radius", value: $backgroundCornerRadius, range: 0...24, unit: "pt")
@@ -366,7 +354,9 @@ struct SettingsView: View {
                 SettingsHelpLabel("Text color", help: "Auto from wallpaper reads the system menu bar appearance, the same black-or-white decision native menus make. With a solid background, the fill blends over the wallpaper first and the color is computed from that blend. A panel in Custom position samples the wallpaper behind the panel itself instead.")
             }
             if effectiveTextColorMode == .custom {
-                ColorPicker("Custom text color", selection: textColorBinding, supportsOpacity: false)
+                LabeledContent("Custom text color") {
+                    ColorPanelButton(hex: $textColorHex, fallback: .labelColor)
+                }
             }
 
             HStack {
