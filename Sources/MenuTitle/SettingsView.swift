@@ -156,16 +156,15 @@ struct SettingsView: View {
         )
     }
 
-    private var previewTextColor: Color {
-        let mode = effectiveTextColorMode
-        switch mode {
+    private var previewTextNSColor: NSColor {
+        switch effectiveTextColorMode {
         case .custom:
-            return Color(nsColor: NSColor(hex: textColorHex) ?? .labelColor)
+            return NSColor(hex: textColorHex) ?? .labelColor
         case .standard:
-            return Color(nsColor: .labelColor)
+            return .labelColor
         case .automatic:
-            guard let screen = NSScreen.main else { return .secondary }
-            return Color(nsColor: AutoTextColor.resolvedColor(
+            guard let screen = NSScreen.main else { return .secondaryLabelColor }
+            return AutoTextColor.resolvedColor(
                 mode: .automatic,
                 customHex: textColorHex,
                 screen: screen,
@@ -175,19 +174,26 @@ struct SettingsView: View {
                     ? NSColor(hex: backgroundColorHex)
                     : nil,
                 backgroundOpacity: backgroundOpacity
-            ))
+            )
         }
     }
 
+    private var previewTextColor: Color {
+        Color(nsColor: previewTextNSColor)
+    }
+
     private var previewBackdropColor: Color {
-        // Title background set: preview sits on the real background, no surprises.
-        // Nil backdrop (no sample, no solid fill) falls through to the chip below.
-        if backgroundStyle != BarBackgroundStyle.transparent.rawValue,
+        // Solid/Liquid glass: preview sits on the real title background.
+        // Transparent/Outline have no fill: the Settings preview area gets an
+        // opposite-luminance backdrop instead, so text stays readable there.
+        // Title bar itself unchanged. shortcut: luminance ignores text alpha.
+        let style = BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass
+        if style == .solid || style == .liquidGlass,
            let screen = NSScreen.main,
            let backdrop = AutoTextColor.backdropColor(
                screen: screen,
                barHeight: MenuBarGeometry.height(for: screen),
-               background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
+               background: style,
                backgroundColor: useCustomBackgroundColor
                    ? NSColor(hex: backgroundColorHex)
                    : nil,
@@ -195,12 +201,8 @@ struct SettingsView: View {
            ) {
             return Color(nsColor: backdrop)
         }
-        // No title background: Custom text can match the Form background (white on
-        // light, dark on dark). Settings-side chip in opposite luminance keeps it
-        // legible there; the actual title bar gets no chip. shortcut: ignores alpha.
-        guard effectiveTextColorMode == .custom else { return .clear }
-        let text = NSColor(hex: textColorHex) ?? .labelColor
-        let rgb = text.usingColorSpace(.sRGB) ?? text
+        guard effectiveTextColorMode != .standard else { return .clear }
+        let rgb = previewTextNSColor.usingColorSpace(.sRGB) ?? previewTextNSColor
         let luminance = 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
         return Color(nsColor: luminance > 0.5 ? NSColor(white: 0.25, alpha: 1) : NSColor(white: 0.85, alpha: 1))
     }
