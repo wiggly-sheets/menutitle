@@ -182,33 +182,70 @@ struct SettingsView: View {
         Color(nsColor: previewTextNSColor)
     }
 
-    // Preview must stay readable in every configuration: show the real
-    // backdrop only when it contrasts with the preview text (4.5:1, WCAG AA);
-    // otherwise fall back to a dark or light stage, whichever contrasts more.
-    // shortcut: contrast ignores text alpha.
-    private var previewBackdropColor: Color {
+    private var previewStyle: BarBackgroundStyle {
+        BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass
+    }
+
+    // Preview mirrors the real background type: Solid/LiquidGlass fill the
+    // strip, Outline only strokes it, Transparent leaves it bare. Fill color
+    // is nudged toward black/white just enough to keep 4.5:1 contrast with
+    // preview text; Outline/Transparent sit on a contrasting stage instead.
+    // shortcut: glass approximated by wallpaper tint plus material overlay.
+    private var previewFillColor: Color {
+        switch previewStyle {
+        case .solid, .liquidGlass:
+            guard let screen = NSScreen.main,
+                  let base = AutoTextColor.backdropColor(
+                      screen: screen,
+                      barHeight: MenuBarGeometry.height(for: screen),
+                      background: previewStyle,
+                      backgroundColor: useCustomBackgroundColor
+                          ? NSColor(hex: backgroundColorHex)
+                          : nil,
+                      backgroundOpacity: backgroundOpacity
+                  )
+            else { return previewStageColor }
+            return Color(nsColor: adjustedForContrast(base, text: previewTextNSColor))
+        case .outline, .transparent:
+            return previewStageColor
+        }
+    }
+
+    private var previewStageColor: Color {
+        if effectiveTextColorMode == .standard { return .clear }
         let text = previewTextNSColor
-        let style = BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass
-        if style == .solid || style == .liquidGlass,
-           let screen = NSScreen.main,
-           let backdrop = AutoTextColor.backdropColor(
-               screen: screen,
-               barHeight: MenuBarGeometry.height(for: screen),
-               background: style,
-               backgroundColor: useCustomBackgroundColor
-                   ? NSColor(hex: backgroundColorHex)
-                   : nil,
-               backgroundOpacity: backgroundOpacity
-           ),
-           contrastRatio(text, backdrop) >= 4.5 {
-            return Color(nsColor: backdrop)
-        }
-        if style != .solid, style != .liquidGlass, effectiveTextColorMode == .standard {
-            return .clear
-        }
         let dark = NSColor(white: 0.15, alpha: 1)
         let light = NSColor(white: 0.92, alpha: 1)
         return Color(nsColor: contrastRatio(text, dark) >= contrastRatio(text, light) ? dark : light)
+    }
+
+    private var previewOutlineColor: Color {
+        let base = (useCustomBackgroundColor ? NSColor(hex: backgroundColorHex) : nil) ?? .separatorColor
+        return Color(nsColor: base.withAlphaComponent(CGFloat(backgroundOpacity)))
+    }
+
+    private func adjustedForContrast(_ base: NSColor, text: NSColor) -> NSColor {
+        if contrastRatio(text, base) >= 4.5 { return base }
+        let black = NSColor(white: 0, alpha: 1)
+        let white = NSColor(white: 1, alpha: 1)
+        let target = contrastRatio(text, black) >= contrastRatio(text, white) ? black : white
+        for step in 1...50 {
+            let candidate = blended(base, toward: target, fraction: Double(step) / 50)
+            if contrastRatio(text, candidate) >= 4.5 { return candidate }
+        }
+        return target
+    }
+
+    private func blended(_ color: NSColor, toward target: NSColor, fraction: Double) -> NSColor {
+        let from = color.usingColorSpace(.sRGB) ?? color
+        let to = target.usingColorSpace(.sRGB) ?? target
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * CGFloat(fraction) }
+        return NSColor(
+            srgbRed: mix(from.redComponent, to.redComponent),
+            green: mix(from.greenComponent, to.greenComponent),
+            blue: mix(from.blueComponent, to.blueComponent),
+            alpha: 1
+        )
     }
 
     private func relativeLuminance(_ color: NSColor) -> Double {
@@ -400,7 +437,20 @@ struct SettingsView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .center)
-                .background(RoundedRectangle(cornerRadius: 5).fill(previewBackdropColor))
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 5).fill(previewFillColor)
+                        if previewStyle == .liquidGlass {
+                            RoundedRectangle(cornerRadius: 5).fill(.ultraThinMaterial).opacity(0.35)
+                        }
+                    }
+                }
+                .overlay {
+                    if previewStyle == .outline {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(previewOutlineColor, lineWidth: 1)
+                    }
+                }
         } header: {
             Text("Appearance")
         }
