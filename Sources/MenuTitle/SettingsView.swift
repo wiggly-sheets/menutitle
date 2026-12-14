@@ -373,16 +373,13 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
-                Spacer()
-                Text("Window Title")
-                    .font(previewFont)
-                    .foregroundColor(previewTextColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(previewBackdropColor))
-                Spacer()
-            }
+            Text("Window Title")
+                .font(previewFont)
+                .foregroundColor(previewTextColor)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 5).fill(previewBackdropColor))
         } header: {
             Text("Appearance")
         }
