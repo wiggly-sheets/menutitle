@@ -182,11 +182,12 @@ struct SettingsView: View {
         Color(nsColor: previewTextNSColor)
     }
 
+    // Preview must stay readable in every configuration: show the real
+    // backdrop only when it contrasts with the preview text (4.5:1, WCAG AA);
+    // otherwise fall back to a dark or light stage, whichever contrasts more.
+    // shortcut: contrast ignores text alpha.
     private var previewBackdropColor: Color {
-        // Solid/Liquid glass: preview sits on the real title background.
-        // Transparent/Outline have no fill: the Settings preview area gets an
-        // opposite-luminance backdrop instead, so text stays readable there.
-        // Title bar itself unchanged. shortcut: luminance ignores text alpha.
+        let text = previewTextNSColor
         let style = BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass
         if style == .solid || style == .liquidGlass,
            let screen = NSScreen.main,
@@ -198,13 +199,33 @@ struct SettingsView: View {
                    ? NSColor(hex: backgroundColorHex)
                    : nil,
                backgroundOpacity: backgroundOpacity
-           ) {
+           ),
+           contrastRatio(text, backdrop) >= 4.5 {
             return Color(nsColor: backdrop)
         }
-        guard effectiveTextColorMode != .standard else { return .clear }
-        let rgb = previewTextNSColor.usingColorSpace(.sRGB) ?? previewTextNSColor
-        let luminance = 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
-        return Color(nsColor: luminance > 0.5 ? NSColor(white: 0.25, alpha: 1) : NSColor(white: 0.85, alpha: 1))
+        if style != .solid, style != .liquidGlass, effectiveTextColorMode == .standard {
+            return .clear
+        }
+        let dark = NSColor(white: 0.15, alpha: 1)
+        let light = NSColor(white: 0.92, alpha: 1)
+        return Color(nsColor: contrastRatio(text, dark) >= contrastRatio(text, light) ? dark : light)
+    }
+
+    private func relativeLuminance(_ color: NSColor) -> Double {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        func linearized(_ value: CGFloat) -> Double {
+            let value = Double(value)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.04045) / 1.055, 2.4)
+        }
+        return 0.2126 * linearized(rgb.redComponent)
+            + 0.7152 * linearized(rgb.greenComponent)
+            + 0.0722 * linearized(rgb.blueComponent)
+    }
+
+    private func contrastRatio(_ lhs: NSColor, _ rhs: NSColor) -> Double {
+        let lumL = relativeLuminance(lhs)
+        let lumR = relativeLuminance(rhs)
+        return (max(lumL, lumR) + 0.05) / (min(lumL, lumR) + 0.05)
     }
 
     private var placementMode: Binding<PlacementMode> {
@@ -378,7 +399,7 @@ struct SettingsView: View {
                 .foregroundColor(previewTextColor)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .center)
                 .background(RoundedRectangle(cornerRadius: 5).fill(previewBackdropColor))
         } header: {
             Text("Appearance")
