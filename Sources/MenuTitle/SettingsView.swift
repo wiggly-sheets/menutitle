@@ -180,17 +180,25 @@ struct SettingsView: View {
     }
 
     private var previewBackdropColor: Color {
-        guard effectiveTextColorMode == .automatic, let screen = NSScreen.main else { return .clear }
-        let backdrop = AutoTextColor.backdropColor(
-            screen: screen,
-            barHeight: MenuBarGeometry.height(for: screen),
-            background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
-            backgroundColor: useCustomBackgroundColor
-                ? NSColor(hex: backgroundColorHex)
-                : nil,
-            backgroundOpacity: backgroundOpacity
-        )
-        return Color(nsColor: backdrop ?? .clear)
+        if effectiveTextColorMode == .automatic, let screen = NSScreen.main {
+            let backdrop = AutoTextColor.backdropColor(
+                screen: screen,
+                barHeight: MenuBarGeometry.height(for: screen),
+                background: BarBackgroundStyle(rawValue: backgroundStyle) ?? .liquidGlass,
+                backgroundColor: useCustomBackgroundColor
+                    ? NSColor(hex: backgroundColorHex)
+                    : nil,
+                backgroundOpacity: backgroundOpacity
+            )
+            return Color(nsColor: backdrop ?? .clear)
+        }
+        // Custom text can match the Form background (white on light, dark on dark).
+        // Paint an opposite-luminance chip behind the preview. shortcut: ignores text alpha.
+        guard effectiveTextColorMode == .custom else { return .clear }
+        let text = NSColor(hex: textColorHex) ?? .labelColor
+        let rgb = text.usingColorSpace(.sRGB) ?? text
+        let luminance = 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
+        return Color(nsColor: luminance > 0.5 ? NSColor(white: 0.25, alpha: 1) : NSColor(white: 0.85, alpha: 1))
     }
 
     private var placementMode: Binding<PlacementMode> {
