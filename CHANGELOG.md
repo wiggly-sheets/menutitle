@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings now reopen on the last pane, keep their window frame, and open with nothing focused. Command-comma opens Settings and Command-Q quits from the menu bar while Settings is open. The title panel and menu bar item expose the title to VoiceOver, and title scrolling and fading respect Reduce Motion.
 - With Reduce Motion on, a scrolling title now truncates with an ellipsis instead of drawing past the panel edge. Turning Reduce Motion on or off now takes effect at once, and hovering the title pauses its scrolling.
 - The main menu gains Services, Hide, Hide Others, Show All, Zoom, Bring All to Front, an Enter Full Screen item, and a Help menu listing the keyboard shortcuts.
+- Custom text color picked in Settings now applies to the title. The color panel writes the chosen color directly; previously the picker never saved it, so the title kept the registered white.
+- The text color mode picker no longer snaps back to Default after a selection.
+- The Appearance preview is now a menu-bar strip that mirrors the selected background style (solid fill, outline stroke, liquid glass, transparent) and keeps the preview text readable in every configuration.
 
 ## [1.1.7] - 2026-11-23
 
