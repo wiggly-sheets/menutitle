@@ -514,7 +514,21 @@ final class BarController: NSObject {
                 }
                 if sameApp {
                     self.retryCount = 0
-                    self.apply(info: noWindows ? nil : usable, menuBar: menuBar)
+                    // Menu tracking makes both queries fail transiently
+                    // (usable and menuBar nil) while the shown title stays
+                    // the same. Keep showing it instead of hiding the
+                    // panel mid-swipe; the next refresh updates it once
+                    // the menu closes. A front app with no windows still
+                    // goes through apply(nil) and hides.
+                    let keepCurrentTitle = RefreshDecision.keepCurrentTitle(
+                        missing: missing,
+                        noWindows: noWindows,
+                        renderedForFrontApp: self.renderedForFrontApp,
+                        showingFrontAppTitle: self.currentInfo?.pid == frontPid
+                    )
+                    if !keepCurrentTitle {
+                        self.apply(info: noWindows ? nil : usable, menuBar: menuBar)
+                    }
                 }
                 if self.pending {
                     self.pending = false

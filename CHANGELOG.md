@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Swiping through the menu bar no longer makes the title disappear. Menu tracking briefly makes the title queries fail; the title now stays up until the menu closes and the next refresh updates it, unless the hide-title-while-a-menu-is-open option is on.
+
 ## [1.1.8] - 2026-12-14
 
 ### Added
