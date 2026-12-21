@@ -15,8 +15,16 @@ let package = Package(
     name: "MenuTitle",
     platforms: [.macOS(.v14)],
     targets: [
+        .target(
+            name: "IconBridge",
+            path: "Sources/IconBridge",
+            publicHeadersPath: "include",
+            cSettings: [.unsafeFlags(["-fno-objc-arc"])],
+            linkerSettings: [.linkedFramework("AppKit")]
+        ),
         .executableTarget(
             name: "MenuTitle",
+            dependencies: ["IconBridge"],
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-platform_version",

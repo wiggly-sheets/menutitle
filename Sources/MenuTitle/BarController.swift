@@ -1,4 +1,5 @@
 import AppKit
+import IconBridge
 
 final class BarPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -249,7 +250,8 @@ final class BarController: NSObject {
         guard icons[pid] == nil, !iconLoads.contains(pid) else { return }
         iconLoads.insert(pid)
         iconQueue.async { [weak self] in
-            let icon = NSRunningApplication(processIdentifier: pid)?.icon
+            let app = NSRunningApplication(processIdentifier: pid)
+            let icon = app?.bundleURL.flatMap { MTAppIconForBundle($0) } ?? app?.icon
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.iconLoads.remove(pid)
