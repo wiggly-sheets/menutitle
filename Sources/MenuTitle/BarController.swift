@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import IconBridge
 
 final class BarPanel: NSPanel {
@@ -44,7 +45,9 @@ final class BarController: NSObject {
     // does not jump when it arrives.
     private static let placeholderIcon = NSImage(size: NSSize(width: 1, height: 1))
     private var icons: [pid_t: NSImage] = [:]
-    private var iconLoads: Set<pid_t> = []
+    private var iconSignatures: [pid_t: String] = [:]
+    private var iconLoads: [pid_t: String] = [:]
+    private var iconGeneration: [pid_t: Int] = [:]
     private var retryCount = 0
     private var lastPanelRebuild = Date.distantPast
     private var skipNextFade = false
@@ -226,12 +229,40 @@ final class BarController: NSObject {
         refresh()
     }
 
+    private static func fileStamp(_ url: URL) -> String {
+        guard let values = try? url.resourceValues(forKeys: [
+            .contentModificationDateKey, .fileSizeKey, .fileResourceIdentifierKey,
+        ]), let date = values.contentModificationDate else { return "-" }
+        let id = values.fileResourceIdentifier.map { String(describing: $0) } ?? "-"
+        return "\(date.timeIntervalSince1970):\(values.fileSize ?? 0):\(id)"
+    }
+
+    private static func iconServicesIndexURL() -> URL? {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer) + "com.apple.iconservices/store.index")
+    }
+
+    // Changes when the app's custom icon or the IconServices override changes.
+    private func iconSignature(for pid: pid_t) -> String {
+        var parts: [String] = []
+        if let index = Self.iconServicesIndexURL() {
+            parts.append(Self.fileStamp(index))
+        }
+        if let bundleURL = NSRunningApplication(processIdentifier: pid)?.bundleURL {
+            parts.append(Self.fileStamp(bundleURL.appendingPathComponent("Icon\r")))
+        }
+        return parts.joined(separator: "|")
+    }
+
     // App icons can load lazily from disk. Load them off the main thread so a
     // space change never waits for one.
     private func cachedIcon(for pid: pid_t) -> NSImage? {
-        if let icon = icons[pid] { return icon }
+        if let icon = icons[pid], iconSignatures[pid] == iconSignature(for: pid) {
+            return icon
+        }
         loadIcon(pid)
-        return nil
+        return icons[pid]
     }
 
     // Eager loading only pays off when a native icon can be on screen.
@@ -247,17 +278,28 @@ final class BarController: NSObject {
     }
 
     private func loadIcon(_ pid: pid_t) {
-        guard icons[pid] == nil, !iconLoads.contains(pid) else { return }
-        iconLoads.insert(pid)
+        let signature = iconSignature(for: pid)
+        if icons[pid] != nil, iconSignatures[pid] == signature { return }
+        guard iconLoads[pid] != signature else { return }
+        iconLoads[pid] = signature
+        let generation = (iconGeneration[pid] ?? 0) + 1
+        iconGeneration[pid] = generation
         iconQueue.async { [weak self] in
             let app = NSRunningApplication(processIdentifier: pid)
-            let icon = app?.bundleURL.flatMap { MTAppIconForBundle($0) } ?? app?.icon
+            let bundleURL = app?.bundleURL
+            let icon = bundleURL.flatMap { MTAppIconForBundle($0) }
+                ?? bundleURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
+                ?? app?.icon
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.iconLoads.remove(pid)
+                guard let self, self.iconGeneration[pid] == generation else { return }
+                self.iconLoads.removeValue(forKey: pid)
                 guard let icon else { return }
-                if self.icons.count > 32 { self.icons.removeAll() }
+                if self.icons.count > 32 {
+                    self.icons.removeAll()
+                    self.iconSignatures.removeAll()
+                }
                 self.icons[pid] = icon
+                self.iconSignatures[pid] = signature
                 // Only a current native icon needs a new render.
                 guard pid == self.lastFrontPid, self.nativeIconInUse() else { return }
                 self.lastRenderKey = nil
@@ -483,10 +525,10 @@ final class BarController: NSObject {
             retryCount = 0
             // The menus change before the title query returns. Move clear now
             // and keep measuring the menus while they change.
-            if nativeIconInUse() { loadIcon(frontPid) }
             clampToMenus()
             startClampTracking()
         }
+        if nativeIconInUse() { loadIcon(frontPid) }
 
         if busy {
             pending = true
