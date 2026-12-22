@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.10] - 2026-12-22
+
 ### Fixed
 - Menu bar app icons now show custom icons installed in IconServices, such as a custom Finder icon. Apps with a regular custom icon still use it.
 
