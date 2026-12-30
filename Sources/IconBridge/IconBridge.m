@@ -3,12 +3,69 @@
 #import <dlfcn.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <sys/stat.h>
+#import <unistd.h>
 
 static void MTLoadIconServices(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         dlopen("/System/Library/PrivateFrameworks/IconServices.framework/IconServices", RTLD_NOW);
     });
+}
+
+static void MTInvalidateIconCacheIndex(id cache) {
+    if (!cache) return;
+    SEL indexSelector = sel_registerName("storeIndex");
+    if (![cache respondsToSelector:indexSelector]) return;
+    id index = ((id (*)(id, SEL))objc_msgSend)(cache, indexSelector);
+    SEL invalidateSelector = sel_registerName("invalidate");
+    if (index && [index respondsToSelector:invalidateSelector]) {
+        ((void (*)(id, SEL))objc_msgSend)(index, invalidateSelector);
+    }
+}
+
+static void MTInvalidateIconServicesIndexes(void) {
+    Class managerClass = NSClassFromString(@"ISIconManager");
+    SEL sharedSelector = sel_registerName("sharedInstance");
+    if (managerClass && [managerClass respondsToSelector:sharedSelector]) {
+        id manager = ((id (*)(id, SEL))objc_msgSend)(managerClass, sharedSelector);
+        SEL cacheSelector = sel_registerName("iconCache");
+        if (manager && [manager respondsToSelector:cacheSelector]) {
+            MTInvalidateIconCacheIndex(((id (*)(id, SEL))objc_msgSend)(manager, cacheSelector));
+        }
+    }
+    Class cacheClass = NSClassFromString(@"ISIconCache");
+    SEL defaultSelector = sel_registerName("defaultIconCache");
+    if (cacheClass && [cacheClass respondsToSelector:defaultSelector]) {
+        MTInvalidateIconCacheIndex(((id (*)(id, SEL))objc_msgSend)(cacheClass, defaultSelector));
+    }
+}
+
+// Iconkeeper and other tools rewrite store.index while apps keep running.
+// Long-lived processes keep IconServices' index in memory until invalidated.
+static void MTRefreshIconServicesIndexIfNeeded(void) {
+    static BOOL hasStamp = NO;
+    static ino_t lastInode = 0;
+    static off_t lastSize = 0;
+    static long lastSecond = 0;
+    static long lastNanosecond = 0;
+
+    char buffer[PATH_MAX];
+    if (confstr(_CS_DARWIN_USER_CACHE_DIR, buffer, sizeof(buffer)) <= 0) return;
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%scom.apple.iconservices/store.index", buffer);
+    struct stat info;
+    if (stat(path, &info) != 0) return;
+    if (hasStamp && lastInode == info.st_ino && lastSize == info.st_size &&
+        lastSecond == info.st_mtimespec.tv_sec && lastNanosecond == info.st_mtimespec.tv_nsec) {
+        return;
+    }
+    MTInvalidateIconServicesIndexes();
+    hasStamp = YES;
+    lastInode = info.st_ino;
+    lastSize = info.st_size;
+    lastSecond = info.st_mtimespec.tv_sec;
+    lastNanosecond = info.st_mtimespec.tv_nsec;
 }
 
 static NSInteger MTThemeFromName(NSString *name) {
@@ -134,6 +191,7 @@ static BOOL MTIconIsUsable(CGImageRef image) {
 
 NSImage *MTAppIconForBundle(NSURL *bundleURL) {
     MTLoadIconServices();
+    MTRefreshIconServicesIndexIfNeeded();
     Class bundleIconClass = NSClassFromString(@"ISBundleIcon");
     Class descriptorClass = NSClassFromString(@"ISImageDescriptor");
     if (!bundleIconClass || !descriptorClass) return nil;

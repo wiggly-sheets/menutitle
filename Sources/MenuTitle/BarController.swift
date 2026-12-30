@@ -221,7 +221,7 @@ final class BarController: NSObject {
 
         let menuTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             self?.updateMenuState()
-            self?.checkIconAppearance()
+            self?.checkNativeIconChanges()
         }
         RunLoop.main.add(menuTimer, forMode: .common)
         self.menuTimer = menuTimer
@@ -232,15 +232,22 @@ final class BarController: NSObject {
         refresh()
     }
 
-    // The system posts no notification when Icon & widget style changes.
-    // A synced global preference read is the event source.
-    private func checkIconAppearance() {
+    // The system posts no notification when Icon & widget style changes, and
+    // IconServices offers no change event for custom icons. Poll both: the
+    // preference read is the event source for style, the index stamp for icons.
+    private func checkNativeIconChanges() {
         guard nativeIconInUse() else { return }
-        let signature = MTIconAppearanceSignature()
-        guard signature != iconAppearanceSignature else { return }
-        iconAppearanceSignature = signature
+        let appearance = MTIconAppearanceSignature()
+        if appearance != iconAppearanceSignature {
+            iconAppearanceSignature = appearance
+            lastRenderKey = nil
+            refresh()
+            return
+        }
+        guard let pid = lastFrontPid, let stored = iconSignatures[pid],
+              stored != iconSignature(for: pid) else { return }
         lastRenderKey = nil
-        refresh()
+        loadIcon(pid)
     }
 
     private static func fileStamp(_ url: URL) -> String {
