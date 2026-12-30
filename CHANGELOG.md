@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The app icon now refreshes when a custom icon changes while MenuTitle is running, so a new Safari or Finder icon appears without restarting.
+- Native app icons now follow the system Icon & widget style (Regular, Clear and Tinted) and update while MenuTitle is running.
 
 ## [1.1.10] - 2026-12-22
 

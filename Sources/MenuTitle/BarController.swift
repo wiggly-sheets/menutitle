@@ -33,6 +33,7 @@ final class BarController: NSObject {
     private let observer = FrontWindowObserver()
     private var refreshWork: DispatchWorkItem?
     private var lastRenderKey: String?
+    private var iconAppearanceSignature: String?
     private var busy = false
     private var pending = false
     private var lastFrontPid: pid_t?
@@ -210,6 +211,7 @@ final class BarController: NSObject {
 
         observer.start { [weak self] in self?.scheduleRefresh() }
 
+        iconAppearanceSignature = MTIconAppearanceSignature()
         refresh()
         let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -219,12 +221,24 @@ final class BarController: NSObject {
 
         let menuTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             self?.updateMenuState()
+            self?.checkIconAppearance()
         }
         RunLoop.main.add(menuTimer, forMode: .common)
         self.menuTimer = menuTimer
     }
 
     @objc private func appFontChanged() {
+        lastRenderKey = nil
+        refresh()
+    }
+
+    // The system posts no notification when Icon & widget style changes.
+    // A synced global preference read is the event source.
+    private func checkIconAppearance() {
+        guard nativeIconInUse() else { return }
+        let signature = MTIconAppearanceSignature()
+        guard signature != iconAppearanceSignature else { return }
+        iconAppearanceSignature = signature
         lastRenderKey = nil
         refresh()
     }
@@ -245,7 +259,7 @@ final class BarController: NSObject {
 
     // Changes when the app's custom icon or the IconServices override changes.
     private func iconSignature(for pid: pid_t) -> String {
-        var parts: [String] = []
+        var parts: [String] = [MTIconAppearanceSignature()]
         if let index = Self.iconServicesIndexURL() {
             parts.append(Self.fileStamp(index))
         }
@@ -671,6 +685,7 @@ final class BarController: NSObject {
             PanelPositionStore.displayKey(screen),
             PanelPositionStore.savedPosition(for: positionScreen).map { "\($0.x),\($0.y)" } ?? "",
             Pref.renderKey(defaults: defaults), textColor.hexRGB, statusTextColor.hexRGB,
+            MTIconAppearanceSignature(),
         ]
         let key = keyParts.joined(separator: "\u{1}")
 
